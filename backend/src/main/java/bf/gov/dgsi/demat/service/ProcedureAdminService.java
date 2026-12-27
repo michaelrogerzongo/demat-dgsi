@@ -32,10 +32,12 @@ public class ProcedureAdminService {
     private final AuditService auditService;
     private final ProcedureVersionRepository versionRepository;
     private final OrganisationRepository organisationRepository;
+    private final ModeleActeService modelesActe;
 
     public ProcedureAdminService(ProcedureRepository procedureRepository, AuditService auditService,
                                  ProcedureVersionRepository versionRepository,
-                                 OrganisationRepository organisationRepository) {
+                                 OrganisationRepository organisationRepository, ModeleActeService modelesActe) {
+        this.modelesActe = modelesActe;
         this.versionRepository = versionRepository;
         this.organisationRepository = organisationRepository;
         this.procedureRepository = procedureRepository;
@@ -113,6 +115,7 @@ public class ProcedureAdminService {
         if (avant == active) {
             return p; // rien à faire, rien à tracer
         }
+        if (active) modelesActe.exigerModelePret(p);
         p.setActive(active);
         p.setDateModification(Instant.now());
         p.setModifiePar(nomAuteur(auteur));

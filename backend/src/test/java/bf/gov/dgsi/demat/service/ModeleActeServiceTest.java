@@ -4,6 +4,7 @@ import bf.gov.dgsi.demat.dossier.ChampValeur;
 import bf.gov.dgsi.demat.dossier.Dossier;
 import bf.gov.dgsi.demat.dossier.repo.ChampValeurRepository;
 import bf.gov.dgsi.demat.dto.ModeleDocumentDto;
+import bf.gov.dgsi.demat.exception.ConflitException;
 import bf.gov.dgsi.demat.organisation.Organisation;
 import bf.gov.dgsi.demat.procedure.Champ;
 import bf.gov.dgsi.demat.procedure.Champ.TypeChamp;
@@ -28,6 +29,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -130,23 +133,85 @@ class ModeleActeServiceTest {
     }
 
     @Test
-    void choisitUnModeleDeLOrganisationDontLesInformationsExistent() {
-        UUID bon = modele(), incomplet = modele(), sansCode = modele();
-        when(documents.utilisables(procedure.getOrganisation())).thenReturn(List.of(vue(bon), vue(incomplet), vue(sansCode)));
-        when(documents.variables(bon)).thenReturn(Set.of("demandeur", "Quartier"));
-        when(documents.variables(incomplet)).thenReturn(Set.of("demandeur", "SALAIRE"));
+    void choisitUnModeleDeLOrganisationMemeSansCodeEncore() {
+        UUID bon = modele(), sansCode = modele();
+        when(documents.utilisables(procedure.getOrganisation())).thenReturn(List.of(vue(bon), vue(sansCode)));
 
-        var e = assertThrows(IllegalArgumentException.class, () -> choisir(incomplet));
-        assertTrue(e.getMessage().contains("{SALAIRE}") && !e.getMessage().contains("{demandeur}"));
-        when(documents.variables(sansCode)).thenReturn(Set.of());
-        assertThrows(IllegalArgumentException.class, () -> choisir(sansCode));
         assertThrows(IllegalArgumentException.class, () -> choisir(modele())); // autre organisation
         assertNull(procedure.getModeleDocumentId());
 
+        // Les codes sont contrôlés à l'activation : un modèle encore vierge peut être lié, puis rempli dans l'atelier.
+        choisir(sansCode);
+        assertEquals(sansCode, procedure.getModeleDocumentId());
         choisir(bon);
         assertEquals(bon, procedure.getModeleDocumentId());
         choisir(null);
         assertNull(procedure.getModeleDocumentId());
+    }
+
+    @Test
+    void lActivationExigeUnModeleDontLesCodesExistent() {
+        UUID bon = modele(), incomplet = modele(), sansCode = modele();
+        lenient().when(documents.variables(bon)).thenReturn(Set.of("demandeur", "Quartier"));
+        lenient().when(documents.variables(incomplet)).thenReturn(Set.of("demandeur", "SALAIRE"));
+        lenient().when(documents.variables(sansCode)).thenReturn(Set.of());
+
+        assertDoesNotThrow(() -> service.exigerModelePret(procedure)); // pas de modèle Word : rien à vérifier
+        procedure.setModeleDocumentId(sansCode);
+        assertTrue(assertThrows(ConflitException.class, () -> service.exigerModelePret(procedure))
+                .getMessage().contains("aucun champ"));
+        procedure.setModeleDocumentId(incomplet);
+        var e = assertThrows(ConflitException.class, () -> service.exigerModelePret(procedure));
+        assertTrue(e.getMessage().contains("{SALAIRE}") && !e.getMessage().contains("{demandeur}"));
+        procedure.setModeleDocumentId(bon);
+        assertDoesNotThrow(() -> service.exigerModelePret(procedure));
+
+        // Une procédure qui ne délivre pas de document n'est pas bloquée par son modèle.
+        procedure.setModeleDocumentId(sansCode);
+        procedure.setActeDelivre(false);
+        assertDoesNotThrow(() -> service.exigerModelePret(procedure));
+    }
+
+    @Test
+    void creerLeModeleDepuisLaProcedureLeLieAussitot() {
+        UUID org = UUID.randomUUID(), cree = modele(), ancien = modele();
+        procedure.getOrganisation().setId(org);
+        procedure.setModeleDocumentId(ancien);
+        String base = "Modèle - " + procedure.getLibelle();
+        when(documents.nomLibre(org, base)).thenReturn(base + " (2)");
+        when(documents.creer(eq(org), eq(base + " (2)"), eq(ModeleDocumentService.Source.VIDE), isNull(), isNull(), isNull(),
+                eq(manager))).thenReturn(vue(cree));
+
+        var vue = service.creerModele("cert", ModeleDocumentService.Source.VIDE, null, " ", null, null, manager);
+
+        assertEquals(cree, vue.modeleId());
+        assertEquals(cree, procedure.getModeleDocumentId());
+        verify(procedures).save(procedure);
+        verify(audit).enregistrerSucces(eq("PROCEDURE"), any(), eq("MODELE_ACTE"), contains(ancien.toString()),
+                contains(cree.toString()), eq(manager));
+    }
+
+    @Test
+    void unFichierImporteGardeSonNom() {
+        UUID org = UUID.randomUUID(), cree = modele();
+        procedure.getOrganisation().setId(org);
+        byte[] docx = {1};
+        when(documents.nomLibre(org, "Attestation")).thenReturn("Attestation");
+        when(documents.creer(eq(org), eq("Attestation"), eq(ModeleDocumentService.Source.IMPORT), isNull(),
+                eq("C:\\Docs\\Attestation.docx"), eq(docx), eq(manager))).thenReturn(vue(cree));
+
+        service.creerModele("cert", ModeleDocumentService.Source.IMPORT, null, null, "C:\\Docs\\Attestation.docx", docx, manager);
+
+        assertEquals(cree, procedure.getModeleDocumentId());
+    }
+
+    @Test
+    void creerLeModeleExigeUneOrganisation() {
+        procedure.setOrganisation(null);
+        assertThrows(IllegalArgumentException.class,
+                () -> service.creerModele("cert", ModeleDocumentService.Source.VIDE, null, "X", null, null, manager));
+        verify(procedures, never()).save(any());
+        verifyNoInteractions(documents);
     }
 
     @Test

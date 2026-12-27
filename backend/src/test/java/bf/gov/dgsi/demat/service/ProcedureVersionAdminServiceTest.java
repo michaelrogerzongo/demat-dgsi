@@ -74,7 +74,7 @@ class ProcedureVersionAdminServiceTest {
     void preparer() {
         service = new ProcedureVersionAdminService(procedureRepository, versionRepository,
                 operationRepository, champRepository, usageRepository, auditService,
-                intervenantRepository, documentExigeRepository);
+                intervenantRepository, documentExigeRepository, org.mockito.Mockito.mock(ModeleActeService.class));
         procedure = new Procedure();
         procedure.setId(UUID.randomUUID());
         procedure.setCode("CASIER_JUD");

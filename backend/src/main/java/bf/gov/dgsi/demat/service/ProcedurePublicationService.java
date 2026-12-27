@@ -45,12 +45,15 @@ public class ProcedurePublicationService {
     private final OperationRepository operationRepository;
     private final AuditService auditService;
     private final ChampRepository champRepository;
+    private final ModeleActeService modelesActe;
 
     public ProcedurePublicationService(ProcedureRepository procedureRepository,
                                        ProcedureVersionRepository versionRepository,
                                        OperationRepository operationRepository,
                                        AuditService auditService,
-                                       ChampRepository champRepository) {
+                                       ChampRepository champRepository,
+                                       ModeleActeService modelesActe) {
+        this.modelesActe = modelesActe;
         this.champRepository = champRepository;
         this.procedureRepository = procedureRepository;
         this.versionRepository = versionRepository;
@@ -84,6 +87,7 @@ public class ProcedurePublicationService {
             throw new ConflitException("La version " + numero
                     + " n'a aucun champ : impossible de la publier.");
         }
+        modelesActe.exigerModelePret(p);
         Instant now = Instant.now();
         LocalDate aujourdhui = LocalDate.now();
         String auteurNom = nomAuteur(auteur);

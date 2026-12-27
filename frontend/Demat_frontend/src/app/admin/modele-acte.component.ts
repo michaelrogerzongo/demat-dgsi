@@ -1,13 +1,14 @@
 import { Component, computed, ElementRef, inject, input, OnInit, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
-import { AdminModeleDocumentService, ModeleDocument, telecharger } from '../core/services/admin-modele-document.service';
+import { Router, RouterLink } from '@angular/router';
+import { AdminModeleDocumentService, telecharger } from '../core/services/admin-modele-document.service';
 import { AdminProcedureService, messageErreur, ModeleActe } from '../core/services/admin-procedure.service';
+import { CreationModeleComponent } from './atelier/creation-modele.component';
 
 /** Le document remis au citoyen à la fin de la procédure : un modèle Word choisi dans la liste, ou un texte simple. */
 @Component({
   selector: 'app-modele-acte',
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, CreationModeleComponent],
   template: `
     @if (modele(); as m) {
       <section class="card card-pad stack" style="margin-bottom:22px">
@@ -22,29 +23,42 @@ import { AdminProcedureService, messageErreur, ModeleActe } from '../core/servic
 
         @if (delivre()) {
           @if (modeleActuel(); as nom) {
-            <div class="alert alert-info">Modèle utilisé par cette procédure : <strong>{{ nom }}</strong></div>
+            <div class="alert alert-info">Modèle Word de cette procédure : <strong>{{ nom }}</strong></div>
           } @else if (!m.texte) {
-            <div class="alert alert-warning"><strong>Aucun modèle n'est choisi pour cette procédure.</strong> Choisissez-le dans la liste ci-dessous. Sinon, l'acte contiendra seulement un texte standard et, sans opération de type « Délivrance », le manager devra le délivrer lui-même.</div>
+            <div class="alert alert-warning"><strong>Aucun modèle Word pour cette procédure.</strong> Créez-le ou importez-le ci-dessous. Sinon, l'acte contiendra seulement un texte standard et, sans opération de type « Délivrance », le manager devra le délivrer lui-même.</div>
           }
           <div class="field">
-            <label for="acte-modele">Modèle de document</label>
-            <select id="acte-modele" class="input" [ngModel]="modeleId()" (ngModelChange)="choisir($event)" [disabled]="!modifiable() || envoi() || chargement()">
-              <option [ngValue]="null">{{ m.modeleId ? 'Ne plus utiliser de modèle Word' : 'Choisir un modèle Word…' }}</option>
-              @for (d of modeles(); track d.id) { <option [ngValue]="d.id">{{ d.nom }} ({{ d.organisationNom }})</option> }
-            </select>
-            <div class="row-wrap" style="margin-top:8px">
-              @if (modeleId(); as id) {
-                <button class="btn btn-secondary btn-sm" type="button" [disabled]="envoi()" (click)="apercu(id)">Télécharger l'aperçu PDF</button>
-              }
+            <span style="font-weight:600">Modèle de document</span>
+            <div class="row-wrap" style="margin-top:6px">
               @if (modifiable() && organisationId()) {
+                <button class="btn btn-primary btn-sm" type="button" [disabled]="creation() || chargement()" (click)="creation.set(true)">
+                  {{ modeleId() ? 'Créer un nouveau modèle' : 'Créer le modèle' }}
+                </button>
                 <label class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0">
-                  {{ chargement() ? 'Vérification du modèle…' : 'Charger un modèle Word' }}
+                  {{ chargement() ? 'Vérification du modèle…' : 'Importer un fichier Word' }}
                   <input type="file" class="fichier" accept=".docx" [disabled]="chargement()" (change)="charger($event)" />
                 </label>
               }
+              @if (modeleId(); as id) {
+                <a class="btn btn-secondary btn-sm" routerLink="/admin/atelier-modeles"
+                   [queryParams]="{ modele: id, procedure: code(), organisation: organisationId() }">Ouvrir dans l'atelier</a>
+                <button class="btn btn-secondary btn-sm" type="button" [disabled]="envoi()" (click)="apercu(id)">Télécharger l'aperçu PDF</button>
+                @if (modifiable()) {
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="envoi() || chargement()" (click)="choisir(null)">Ne plus utiliser de modèle Word</button>
+                }
+              }
               <a class="btn btn-secondary btn-sm" routerLink="/admin/modeles-document">Tous les modèles</a>
             </div>
-            @if (modifiable()) { <div class="hint">Le modèle choisi ou chargé est enregistré tout de suite.</div> }
+            @if (modifiable()) {
+              <div class="hint">Le modèle créé ou importé est propre à cette procédure et lui est lié tout de suite.
+                Ouvrez-le dans l'atelier pour y insérer les champs de la procédure : il doit en contenir au moins un pour que la procédure puisse être activée.</div>
+            }
+            @if (creation() && organisationId()) {
+              <div style="margin-top:12px">
+                <app-creation-modele [organisationId]="organisationId()!" [procedure]="code()" [modeles]="modeles()"
+                                     (lie)="ouvrirAtelier($event)" (annule)="creation.set(false)" />
+              </div>
+            }
           </div>
 
           <div class="field">
@@ -99,14 +113,17 @@ import { AdminProcedureService, messageErreur, ModeleActe } from '../core/servic
 export class ModeleActeComponent implements OnInit {
   private service = inject(AdminProcedureService);
   private documents = inject(AdminModeleDocumentService);
+  private router = inject(Router);
   private zone = viewChild<ElementRef<HTMLTextAreaElement>>('zone');
+  /** Le formulaire « Créer le modèle » est ouvert. */
+  creation = signal(false);
 
   code = input.required<string>();
   organisationId = input<string | null>(null);
   modifiable = input(false);
   modele = signal<ModeleActe | null>(null);
-  private ajoutes = signal<ModeleDocument[]>([]);
-  modeles = computed(() => [...(this.modele()?.modeles ?? []), ...this.ajoutes()]);
+  /** Les modèles de la bibliothèque, que l'on peut copier. */
+  modeles = computed(() => this.modele()?.modeles ?? []);
   delivre = signal(true);
   modeleId = signal<string | null>(null);
   titre = signal('');
@@ -125,7 +142,6 @@ export class ModeleActeComponent implements OnInit {
 
   private afficher(m: ModeleActe): void {
     this.modele.set(m);
-    this.ajoutes.set([]);
     this.delivre.set(m.delivre);
     this.modeleId.set(m.modeleId);
     this.titre.set(m.titre ?? '');
@@ -140,25 +156,33 @@ export class ModeleActeComponent implements OnInit {
     this.enregistrer();
   }
 
-  /** Ajoute le fichier à la liste de l'organisation et l'utilise pour cette procédure. */
+  /** Importe le fichier : il devient le modèle de cette procédure, à ouvrir ensuite dans l'atelier. */
   charger(event: Event): void {
     const champ = event.target as HTMLInputElement;
     const fichier = champ.files?.[0];
     champ.value = '';
-    const organisation = this.organisationId();
-    if (!fichier || !organisation) return;
+    if (!fichier || !this.organisationId()) return;
     this.message.set('');
     this.erreur.set(this.documents.verifier(fichier));
     if (this.erreur()) return;
     this.chargement.set(true);
-    this.documents.ajouter(organisation, fichier).subscribe({
-      next: d => {
-        this.ajoutes.update(l => [...l, d]);
+    this.service.creerModeleActe(this.code(), { source: 'IMPORT', fichier }).subscribe({
+      next: a => {
         this.chargement.set(false);
-        this.choisir(d.id);
+        this.afficher(a);
+        this.message.set(`Modèle « ${this.modeleActuel() ?? fichier.name} » importé et lié à la procédure. `
+          + 'Ouvrez-le dans l\'atelier pour y insérer les champs de la procédure.');
       },
-      error: e => { this.chargement.set(false); this.erreur.set(messageErreur(e, 'Le modèle n\'a pas pu être chargé.')); }
+      error: e => { this.chargement.set(false); this.erreur.set(messageErreur(e, 'Le modèle n\'a pas pu être importé.')); }
     });
+  }
+
+  /** Le modèle vient d'être créé et lié à la procédure : on l'ouvre dans l'atelier pour y insérer les champs. */
+  ouvrirAtelier(a: ModeleActe): void {
+    this.creation.set(false);
+    this.afficher(a);
+    this.router.navigate(['/admin/atelier-modeles'],
+      { queryParams: { modele: a.modeleId, procedure: this.code(), organisation: this.organisationId() } });
   }
 
   apercu(id: string): void {

@@ -46,7 +46,7 @@ class ProcedureAdminServiceTest {
     @BeforeEach
     void setUp() {
         service = new ProcedureAdminService(procedureRepository, auditService,
-                versionRepository, organisationRepository);
+                versionRepository, organisationRepository, org.mockito.Mockito.mock(ModeleActeService.class));
         lenient().when(procedureRepository.save(any(Procedure.class))).thenAnswer(inv -> {
             Procedure p = inv.getArgument(0);
             if (p.getId() == null) {

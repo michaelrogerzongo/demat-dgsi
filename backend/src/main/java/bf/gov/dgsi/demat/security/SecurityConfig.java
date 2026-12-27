@@ -3,6 +3,7 @@ package bf.gov.dgsi.demat.security;
 import bf.gov.dgsi.demat.utilisateur.repo.UtilisateurRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -29,7 +30,24 @@ import java.util.Map;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    /**
+     * Endpoints WOPI, appelés par Collabora : protégés par le jeton WOPI vérifié dans WopiService, pas par Keycloak.
+     * Chaîne séparée, sans « oauth2ResourceServer » : Collabora envoie aussi son jeton WOPI dans l'en-tête
+     * Authorization, que la chaîne principale prendrait pour un JWT Keycloak et refuserait (401).
+     */
     @Bean
+    @Order(1)
+    public SecurityFilterChain wopiFilterChain(HttpSecurity http) throws Exception {
+        http
+            .securityMatcher("/wopi/**")
+            .csrf(csrf -> csrf.disable())
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    UtilisateurRepository utilisateurRepository) throws Exception {
         http

@@ -17,7 +17,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class DocxModeleTest {
 
     static byte[] docx(String corps) throws IOException {
-        return zip(Map.of("word/document.xml", document(corps)));
+        return zip(Map.of(
+                "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>",
+                "_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                        + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\""
+                        + " Target=\"word/document.xml\"/></Relationships>",
+                "word/document.xml", document(corps)));
     }
 
     private static String document(String corps) {

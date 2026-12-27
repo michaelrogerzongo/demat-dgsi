@@ -4,6 +4,7 @@ import bf.gov.dgsi.demat.dossier.ChampValeur;
 import bf.gov.dgsi.demat.dossier.Dossier;
 import bf.gov.dgsi.demat.dossier.repo.ChampValeurRepository;
 import bf.gov.dgsi.demat.dto.ModeleDocumentDto;
+import bf.gov.dgsi.demat.exception.ConflitException;
 import bf.gov.dgsi.demat.exception.RessourceIntrouvableException;
 import bf.gov.dgsi.demat.procedure.Champ;
 import bf.gov.dgsi.demat.procedure.Champ.TypeChamp;
@@ -29,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -112,16 +114,10 @@ public class ModeleActeService {
         if (texte != null && texte.length() > 5000) throw new IllegalArgumentException("Le texte dépasse 5000 caractères.");
         exigerConnues(p, VARIABLE.matcher((titre == null ? "" : titre) + " " + (texte == null ? "" : texte))
                 .results().map(r -> r.group(1)).toList());
-        if (demande.modeleId() != null && !demande.modeleId().equals(p.getModeleDocumentId())) {
-            if (documents.utilisables(p.getOrganisation()).stream().noneMatch(d -> d.id().equals(demande.modeleId()))) {
-                throw new IllegalArgumentException("Ce modèle n'appartient pas à l'organisation de la procédure.");
-            }
-            Set<String> codes = documents.variables(demande.modeleId());
-            if (codes.isEmpty()) {
-                throw new IllegalArgumentException("Ce modèle ne contient aucun code à remplir, par exemple {demandeur}. "
-                        + "Ajoutez les codes dans Word, puis chargez-le à nouveau.");
-            }
-            exigerConnues(p, codes);
+        // Les codes du modèle sont contrôlés à l'activation de la procédure : un modèle vierge peut être lié.
+        if (demande.modeleId() != null && !demande.modeleId().equals(p.getModeleDocumentId())
+                && documents.utilisables(p.getOrganisation()).stream().noneMatch(d -> d.id().equals(demande.modeleId()))) {
+            throw new IllegalArgumentException("Ce modèle n'appartient pas à l'organisation de la procédure.");
         }
         String avant = AuditService.jsonObjet("titre", p.getActeTitre(), "texte", p.getActeTexte(), "delivre", p.getActeDelivre(),
                 "modele", p.getModeleDocumentId() == null ? null : p.getModeleDocumentId().toString());
@@ -161,6 +157,113 @@ public class ModeleActeService {
                 organisation, nomAgent(auteur),
                 p.getModeleDocumentId() == null ? null
                         : documents.produire(p.getModeleDocumentId(), code -> valeur(donnees, code), reference));
+    }
+
+    // ------------------------------------------------------------------ atelier des modèles
+
+    /** Une catégorie du panneau des variables. */
+    public record Groupe(String categorie, List<Variable> variables) { }
+
+    /** Les codes trouvés dans un modèle : connus (avec leur libellé) ou inconnus (ils ne seront pas remplis). */
+    public record Analyse(List<Variable> connues, List<String> inconnues) { }
+
+    /** Le panneau des variables : les champs de la procédure, regroupés par opération. Rien sans procédure. */
+    public List<Groupe> groupes(String code) {
+        if (code == null || code.isBlank()) return List.of();
+        Set<String> vus = new HashSet<>();
+        Map<String, List<Variable>> parOperation = new LinkedHashMap<>();
+        List<ProcedureVersion> toutes = new ArrayList<>(versions.findByProcedureOrderByVersionNumero(trouver(code)));
+        Collections.reverse(toutes); // libellés de la version la plus récente d'abord
+        for (ProcedureVersion version : toutes) {
+            for (Operation o : operations.findByProcedureVersionOrderByOrdre(version)) {
+                for (Champ c : champs.findByOperationOrderByOrdre(o)) {
+                    if (c.getTypeChamp() != TypeChamp.FICHIER && vus.add(cle(c.getCode()))) {
+                        parOperation.computeIfAbsent(o.getLibelle(), k -> new ArrayList<>())
+                                .add(new Variable(c.getCode(), c.getLibelle()));
+                    }
+                }
+            }
+        }
+        List<Groupe> resultat = new ArrayList<>();
+        parOperation.forEach((operation, liste) -> resultat.add(new Groupe(operation, List.copyOf(liste))));
+        return resultat;
+    }
+
+    /**
+     * « Créer le modèle » depuis la procédure : page vide, copie d'un modèle de la bibliothèque ou fichier importé.
+     * Le nouveau fichier est propre à la procédure (une copie ne change pas l'original) et lui est lié aussitôt.
+     * L'ancien modèle reste dans la bibliothèque.
+     */
+    @Transactional
+    @CacheEvict(cacheNames = "procedures", allEntries = true)
+    public Vue creerModele(String code, ModeleDocumentService.Source source, UUID modeleSourceId, String nom,
+                           String fichier, byte[] docx, AuteurInfo auteur) {
+        Procedure p = trouver(code);
+        if (p.getOrganisation() == null) {
+            throw new IllegalArgumentException("Rattachez d'abord la procédure à une organisation.");
+        }
+        UUID organisationId = p.getOrganisation().getId();
+        String titre = nom == null || nom.isBlank() ? null : nom.trim();
+        if (titre == null) {
+            // Un fichier importé garde son nom ; sinon le nom de la procédure. Toujours un nom libre dans l'organisation.
+            String base = "Modèle - " + p.getLibelle();
+            String nomFichier = fichier == null ? "" : fichier.replaceAll(".*[/\\\\]", "").trim();
+            if (source == ModeleDocumentService.Source.IMPORT && nomFichier.toLowerCase(Locale.ROOT).endsWith(".docx")
+                    && nomFichier.length() > 5) {
+                base = nomFichier.substring(0, nomFichier.length() - 5).trim();
+            }
+            titre = documents.nomLibre(organisationId, base);
+        }
+        ModeleDocumentDto cree = documents.creer(organisationId, titre, source, modeleSourceId, fichier, docx, auteur);
+        UUID avant = p.getModeleDocumentId();
+        p.setModeleDocumentId(cree.id());
+        p.setDateModification(Instant.now());
+        procedures.save(p);
+        audit.enregistrerSucces("PROCEDURE", p.getId(), "MODELE_ACTE",
+                AuditService.jsonObjet("modele", avant == null ? null : avant.toString()),
+                AuditService.jsonObjet("modele", cree.id().toString(), "creation", source.name()), auteur);
+        return vue(p);
+    }
+
+    /**
+     * Avant d'activer ou de publier la procédure : si elle délivre un document à partir d'un modèle Word,
+     * ce modèle contient au moins un code, et tous ses codes correspondent à une information de la procédure.
+     */
+    public void exigerModelePret(Procedure p) {
+        if (p.getModeleDocumentId() == null || Boolean.FALSE.equals(p.getActeDelivre())) return;
+        Set<String> codes = documents.variables(p.getModeleDocumentId());
+        if (codes.isEmpty()) {
+            throw new ConflitException("Le modèle du document délivré ne contient aucun champ de la procédure. "
+                    + "Ouvrez-le dans l'atelier des modèles depuis la procédure pour insérer ses champs, puis activez-la.");
+        }
+        try {
+            exigerConnues(p, codes);
+        } catch (IllegalArgumentException e) {
+            throw new ConflitException("Modèle du document délivré : " + e.getMessage()
+                    + " Corrigez-le dans l'atelier des modèles avant d'activer la procédure.");
+        }
+    }
+
+    /**
+     * Les codes écrits dans le modèle. Connus : les variables fixes et les champs de la procédure donnée,
+     * ou, sans procédure, ceux des procédures qui utilisent déjà ce modèle.
+     */
+    public Analyse analyser(UUID modeleId, String code) {
+        Map<String, Variable> connues = new LinkedHashMap<>();
+        List<Procedure> concernees = code == null || code.isBlank()
+                ? procedures.findByModeleDocumentId(modeleId) : List.of(trouver(code));
+        FIXES.forEach(v -> connues.put(cle(v.code()), v));
+        concernees.forEach(p -> variables(p).forEach(v -> connues.putIfAbsent(cle(v.code()), v)));
+        List<Variable> presentes = new ArrayList<>();
+        List<String> inconnues = new ArrayList<>();
+        Set<String> vus = new HashSet<>();
+        for (String c : documents.variables(modeleId)) {
+            if (!vus.add(cle(c))) continue;
+            Variable v = connues.get(cle(c));
+            if (v != null) presentes.add(v);
+            else inconnues.add(c);
+        }
+        return new Analyse(presentes, inconnues);
     }
 
     // ------------------------------------------------------------------

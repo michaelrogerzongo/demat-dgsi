@@ -2,6 +2,7 @@ import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { switchMap } from 'rxjs';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { AdminModeleDocumentService, ModeleDocument, telecharger } from '../core/services/admin-modele-document.service';
 import { ProcedureDto } from '../core/models/catalogue.model';
 import { AdminProcedureService, messageErreur } from '../core/services/admin-procedure.service';
@@ -10,7 +11,7 @@ import { ProfilService } from '../core/services/profil.service';
 /** La liste des modèles Word, à choisir ensuite dans chaque procédure. */
 @Component({
   selector: 'app-modeles-document',
-  imports: [DatePipe, FormsModule],
+  imports: [DatePipe, FormsModule, RouterLink],
   template: `
     <div class="page">
       <div class="page-head">
@@ -18,6 +19,7 @@ import { ProfilService } from '../core/services/profil.service';
           <h1>Modèles de documents</h1>
           <p>Chargez vos modèles Word ici, puis choisissez celui de chaque procédure dans « Procédures », à la rubrique « Document délivré ».</p>
         </div>
+        <a class="btn btn-primary" routerLink="/admin/atelier-modeles">Atelier des modèles</a>
       </div>
 
       @if (message()) { <div class="alert alert-info" role="status" style="margin-bottom:18px">{{ message() }}</div> }
@@ -67,12 +69,13 @@ import { ProfilService } from '../core/services/profil.service';
               <tbody>
                 @for (m of modeles(); track m.id) {
                   <tr>
-                    <td><strong>{{ m.nom }}</strong><div class="faint">{{ m.fichierNom }}</div></td>
+                    <td><strong>{{ m.nom }}</strong>@if (m.verrouille) { <span class="badge badge-warning" style="margin-left:6px">Verrouillé</span> }<div class="faint">{{ m.fichierNom }}</div></td>
                     <td>{{ m.organisationNom }}</td>
                     <td>@if (m.nombreProcedures) { <span class="mono">{{ m.nombreProcedures }}</span> } @else { <span class="badge badge-warning">Non utilisé</span> }</td>
                     <td>{{ m.dateCreation | date:'dd/MM/yyyy' }}</td>
                     <td class="right">
                       <div class="row-wrap" style="justify-content:flex-end">
+                        <a class="btn btn-primary btn-sm" routerLink="/admin/atelier-modeles" [queryParams]="{ modele: m.id }">Ouvrir dans l'atelier</a>
                         <button class="btn btn-secondary btn-sm" type="button" [disabled]="enCours() === m.id" (click)="apercu(m)">Aperçu PDF</button>
                         <button class="btn btn-secondary btn-sm" type="button" [disabled]="enCours() === m.id" (click)="word(m)">Word</button>
                         @if (aSupprimer() === m.id) {

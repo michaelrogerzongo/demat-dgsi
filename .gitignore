@@ -25,3 +25,8 @@ keycloak/*
 *.bak
 
 .env
+
+# Projet de référence et image de maquette (non versionnés)
+/atelier-modeles/
+/imageedition.jpeg
+/docs/PLAN_MODELES_ACTES.md

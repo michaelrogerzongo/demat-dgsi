@@ -49,7 +49,7 @@ class ProcedurePublicationServiceTest {
     @BeforeEach
     void setUp() {
         service = new ProcedurePublicationService(procedureRepository, versionRepository,
-                operationRepository, auditService, champRepository);
+                operationRepository, auditService, champRepository, org.mockito.Mockito.mock(ModeleActeService.class));
         lenient().when(champRepository.findByOperationOrderByOrdre(any()))
                 .thenReturn(List.of(new bf.gov.dgsi.demat.procedure.Champ()));
 

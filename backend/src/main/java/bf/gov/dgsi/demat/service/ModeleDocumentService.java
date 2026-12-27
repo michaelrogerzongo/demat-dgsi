@@ -9,6 +9,7 @@ import bf.gov.dgsi.demat.organisation.Organisation;
 import bf.gov.dgsi.demat.organisation.repo.OrganisationRepository;
 import bf.gov.dgsi.demat.procedure.repo.ProcedureRepository;
 import bf.gov.dgsi.demat.service.HistoriqueService.AuteurInfo;
+import bf.gov.dgsi.demat.wopi.ValidateurDocx;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Image;
 import com.lowagie.text.pdf.BaseFont;
@@ -89,6 +90,8 @@ public class ModeleDocumentService {
         if (titre.length() > 255) throw new IllegalArgumentException("Le nom du modèle dépasse 255 caractères.");
         if (docx == null || docx.length == 0) throw new IllegalArgumentException("Le fichier est vide.");
         if (docx.length > TAILLE_MAX) throw new IllegalArgumentException("Le modèle dépasse 5 Mo.");
+        // Contrôle de sécurité : on garde l'archive reconstruite, jamais le fichier reçu tel quel.
+        docx = ValidateurDocx.valider(docx);
         if (modeles.existsByOrganisationIdAndNomIgnoreCase(organisationId, titre)) {
             throw new ConflitException("Un modèle « " + titre + " » existe déjà dans cette organisation.");
         }
@@ -104,6 +107,59 @@ public class ModeleDocumentService {
         audit.enregistrerSucces(ENTITE, m.getId(), "CREATION", null,
                 AuditService.jsonObjet("nom", titre, "fichier", nomFichier, "organisation", organisation.getNom()), auteur);
         return new ModeleDocumentDto(m.getId(), titre, nomFichier, organisationId, organisation.getNom(), m.getDateCreation(), 0);
+    }
+
+    /** Point de départ de « Créer le modèle ». */
+    public enum Source { VIDE, COPIE, IMPORT }
+
+    /**
+     * Crée un modèle dans la bibliothèque de l'organisation : document vide, copie d'un modèle utilisable par
+     * l'organisation (l'original ne change pas), ou fichier importé. Les mêmes contrôles que l'ajout s'appliquent,
+     * plus le contrôle de sécurité des fichiers Word.
+     */
+    @Transactional
+    public ModeleDocumentDto creer(UUID organisationId, String nom, Source source, UUID modeleSourceId,
+                                   String fichier, byte[] docx, AuteurInfo auteur) {
+        if (source == null) throw new IllegalArgumentException("Choisissez comment créer le modèle.");
+        String titre = nom == null ? "" : nom.trim();
+        String nomFichier;
+        byte[] contenu;
+        switch (source) {
+            case VIDE -> {
+                if (titre.isEmpty()) throw new IllegalArgumentException("Donnez un nom au modèle.");
+                nomFichier = titre + ".docx";
+                contenu = DocxVierge.creer();
+            }
+            case COPIE -> {
+                if (modeleSourceId == null) throw new IllegalArgumentException("Choisissez le modèle à copier.");
+                Organisation organisation = organisations.findById(organisationId)
+                        .orElseThrow(() -> new RessourceIntrouvableException("Organisation introuvable."));
+                if (utilisables(organisation).stream().noneMatch(d -> d.id().equals(modeleSourceId))) {
+                    throw new IllegalArgumentException("Ce modèle ne peut pas être copié dans cette organisation.");
+                }
+                ModeleDocument original = trouver(modeleSourceId);
+                if (titre.isEmpty()) titre = "Copie de " + original.getNom();
+                nomFichier = original.getFichierNom();
+                contenu = original.getFichierDonnees().clone();
+            }
+            default -> {
+                if (docx == null || docx.length == 0) throw new IllegalArgumentException("Choisissez le fichier Word à importer.");
+                nomFichier = fichier;
+                contenu = docx;
+            }
+        }
+        if (titre.length() > 255) titre = titre.substring(0, 255).trim();
+        return ajouter(organisationId, titre, nomFichier, contenu, auteur);
+    }
+
+    /** « base », ou « base (2) », « base (3) »… : le premier nom libre dans l'organisation. */
+    public String nomLibre(UUID organisationId, String base) {
+        String racine = base.length() > 240 ? base.substring(0, 240).trim() : base.trim();
+        String nom = racine;
+        for (int i = 2; modeles.existsByOrganisationIdAndNomIgnoreCase(organisationId, nom); i++) {
+            nom = racine + " (" + i + ")";
+        }
+        return nom;
     }
 
     @Transactional

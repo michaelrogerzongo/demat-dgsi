@@ -49,6 +49,7 @@ public class ProcedureVersionAdminService {
     private final AuditService auditService;
     private final OperationIntervenantRepository intervenantRepository;
     private final OperationDocumentExigeRepository documentExigeRepository;
+    private final ModeleActeService modelesActe;
 
     public ProcedureVersionAdminService(ProcedureRepository procedureRepository,
                                         ProcedureVersionRepository versionRepository,
@@ -57,7 +58,9 @@ public class ProcedureVersionAdminService {
                                         DossierVersionUsageRepository usageRepository,
                                         AuditService auditService,
                                         OperationIntervenantRepository intervenantRepository,
-                                        OperationDocumentExigeRepository documentExigeRepository) {
+                                        OperationDocumentExigeRepository documentExigeRepository,
+                                        ModeleActeService modelesActe) {
+        this.modelesActe = modelesActe;
         this.procedureRepository = procedureRepository;
         this.versionRepository = versionRepository;
         this.operationRepository = operationRepository;
@@ -230,6 +233,7 @@ public class ProcedureVersionAdminService {
         }
 
         if (active) {
+            modelesActe.exigerModelePret(p);
             for (ProcedureVersion autre : versionRepository.findByProcedureOrderByVersionNumero(p)) {
                 if (!autre.getVersionNumero().equals(v.getVersionNumero())
                         && autre.getStatut() == StatutVersion.EN_VIGUEUR) {

@@ -77,6 +77,19 @@ export class AdminProcedureService {
     return this.api.get<ModeleActe>(`/admin/procedures/${encodeURIComponent(code)}/modele-acte`);
   }
 
+  /**
+   * « Créer le modèle » depuis la procédure : page vide, copie d'un modèle de la bibliothèque ou fichier importé.
+   * Le fichier créé est propre à la procédure et lui est lié aussitôt.
+   */
+  creerModeleActe(code: string, demande: { source: 'VIDE' | 'COPIE' | 'IMPORT'; nom?: string; modeleSourceId?: string | null; fichier?: File | null }): Observable<ModeleActe> {
+    const form = new FormData();
+    form.append('source', demande.source);
+    if (demande.nom?.trim()) form.append('nom', demande.nom.trim());
+    if (demande.source === 'COPIE' && demande.modeleSourceId) form.append('modeleSourceId', demande.modeleSourceId);
+    if (demande.source === 'IMPORT' && demande.fichier) form.append('file', demande.fichier);
+    return this.api.postMultipart<ModeleActe>(`/admin/procedures/${encodeURIComponent(code)}/modele-acte/creer`, form);
+  }
+
   enregistrerModeleActe(code: string, demande: { titre: string; texte: string; delivre: boolean; modeleId: string | null }): Observable<ModeleActe> {
     return this.api.put<ModeleActe>(`/admin/procedures/${encodeURIComponent(code)}/modele-acte`, demande);
   }
