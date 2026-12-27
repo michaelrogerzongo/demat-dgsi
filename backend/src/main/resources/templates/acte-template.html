@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8"/>
+<title>Acte officiel</title>
+<style>
+@page { size: A4; margin: 2cm; }
+body { font-family: Helvetica, Arial, sans-serif; font-size: 11pt; color: #1a1a1a; }
+.en-tete { text-align: center; border-bottom: 2px solid #1a3a1a; padding-bottom: 10px; margin-bottom: 25px; }
+.en-tete p { margin: 2px 0; }
+.ministere { font-size: 9pt; text-transform: uppercase; letter-spacing: 1px; }
+.direction { font-size: 10pt; font-weight: bold; }
+.titre { font-size: 16pt; font-weight: bold; text-align: center; margin: 30px 0 10px 0; text-transform: uppercase; }
+.reference { text-align: center; margin-bottom: 30px; color: #666; font-size: 10pt; }
+.corps { margin: 20px 0; line-height: 1.6; }
+.corps p { margin: 10px 0; }
+.info { margin: 20px 0; }
+.info table { width: 100%; border-collapse: collapse; }
+.info td { padding: 8px 4px; vertical-align: top; border-bottom: 1px solid #eee; }
+.info .label { width: 180px; font-weight: bold; color: #333; }
+.pied { margin-top: 40px; padding-top: 12px; border-top: 1px solid #ccc; font-size: 9pt; color: #666; }
+.pied table { width: 100%; border-collapse: collapse; }
+.pied td { vertical-align: bottom; }
+.qr-cell { text-align: right; width: 140px; }
+.qr-cell img { width: 120px; height: 120px; }
+.mention { font-size: 8pt; color: #666; word-break: break-all; }
+</style>
+</head>
+<body>
+
+<div class="en-tete">
+  <p class="ministere">BURKINA FASO</p>
+  <p class="direction" th:if="${organisation != null}" th:text="${organisation}">Organisation</p>
+</div>
+
+<div class="titre" th:text="${acte.libelle}">EXTRAIT</div>
+<div class="reference">
+  Référence : <span th:text="${acte.reference}">ACT-0000-000000000000</span>
+</div>
+
+<div class="corps">
+  <p th:each="p : ${paragraphes}" th:text="${p}">Texte du document</p>
+
+  <div class="info">
+    <table>
+      <tr>
+        <td class="label">Nom et prénom(s)</td>
+        <td th:text="${usagerNom} ?: 'Non renseigné'">Nom</td>
+      </tr>
+      <tr>
+        <td class="label">Dossier</td>
+        <td th:text="${referenceDossier} ?: 'Non renseigné'">D-0000</td>
+      </tr>
+      <tr>
+        <td class="label">Date de délivrance</td>
+        <td th:text="${dateDelivrance}">01/01/2026</td>
+      </tr>
+      <tr th:if="${dateExpiration != null}">
+        <td class="label">Date d'expiration</td>
+        <td th:text="${dateExpiration}">01/01/2027</td>
+      </tr>
+      <tr>
+        <td class="label">Délivré par</td>
+        <td th:text="${acte.agentDelivreurNom} ?: 'Agent habilité'">Agent</td>
+      </tr>
+    </table>
+  </div>
+
+</div>
+
+<div class="pied">
+  <table>
+    <tr>
+      <td>
+        <p class="mention">Ce document peut être vérifié en ligne à l'adresse suivante :</p>
+        <p class="mention" th:text="${urlVerification}">URL</p>
+        <p class="mention" style="margin-top: 8px;">Document généré électroniquement. Toute reproduction non autorisée est strictement interdite.</p>
+      </td>
+      <td class="qr-cell">
+        <img th:src="${'data:image/png;base64,' + qrBase64}" alt="QR code de vérification"/>
+      </td>
+    </tr>
+  </table>
+</div>
+
+</body>
+</html>

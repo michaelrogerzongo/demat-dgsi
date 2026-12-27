@@ -1,0 +1,27 @@
+# See https://help.github.com/articles/ignoring-files/
+
+# Ignore .env files
+.env
+
+# Ignore Gradle / Maven build outputs
+target/
+*.log
+
+# IDE specific
+.idea/
+.vscode/
+*.iws
+*.iml
+
+# OS specific
+.DS_Store
+
+# Keycloak (données locales)
+keycloak/*
+# Realm de test, necessaire au demarrage avec Docker
+!keycloak/realm-demat.json
+
+# Sauvegardes locales
+*.bak
+
+.env

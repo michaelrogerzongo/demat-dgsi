@@ -1,0 +1,2140 @@
+##### MIGRATIONS
+=== backend/src/main/resources/db/migration/V1__create_documents.sql
+CREATE TABLE documents (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    reference VARCHAR(100) NOT NULL UNIQUE,
+    titre VARCHAR(255) NOT NULL,
+    type_document VARCHAR(50) NOT NULL,
+    contenu_text TEXT,
+    fichier_nom VARCHAR(255),
+    fichier_type VARCHAR(100),
+    fichier_taille BIGINT,
+    fichier_donnees BYTEA,
+    statut VARCHAR(30) NOT NULL DEFAULT 'NOUVEAU',
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100),
+    modifie_par VARCHAR(100)
+);
+
+CREATE INDEX idx_documents_reference ON documents(reference);
+CREATE INDEX idx_documents_statut ON documents(statut);
+CREATE INDEX idx_documents_type ON documents(type_document);
+CREATE INDEX idx_documents_date_creation ON documents(date_creation);=== backend/src/main/resources/db/migration/V10__historique_valeurs.sql
+-- Historique des valeurs de champs (CDC page 9) :
+-- "Il n'efface rien. La valeur corrigée devient une nouvelle ligne courante,
+--  l'ancienne passe à courante = non."
+
+-- 1. Ajouter la colonne courante (les lignes existantes deviennent courantes par défaut)
+ALTER TABLE champ_valeurs ADD COLUMN courante BOOLEAN NOT NULL DEFAULT true;
+
+-- 2. Supprimer l'ancienne contrainte UNIQUE (dossier_id, champ_id)
+--    Nom réel en base : champ_valeurs_dossier_id_champ_id_key (auto-générée par Postgres via CREATE TABLE)
+ALTER TABLE champ_valeurs DROP CONSTRAINT champ_valeurs_dossier_id_champ_id_key;
+
+-- 3. Nouvelle contrainte partielle : une seule ligne courante=true par (dossier, champ)
+CREATE UNIQUE INDEX uk_champ_valeurs_courante
+    ON champ_valeurs(dossier_id, champ_id)
+    WHERE courante = true;
+
+-- 4. Index pour filtrage courant
+CREATE INDEX idx_champ_valeurs_courante ON champ_valeurs(dossier_id, courante);
+=== backend/src/main/resources/db/migration/V11__circuit_operation.sql
+-- V11 : circuit par opération (CDC page 9).
+-- - dossiers.revision : optimistic lock (@Version JPA)
+-- - operations.delai_jours : délai de l'opération, pour l'échéance
+-- - operations.regle_escalade_id : règle d'escalade appliquée (nullable)
+-- - historique_operations : journal par opération (distinct de historique_etats)
+
+ALTER TABLE dossiers
+    ADD COLUMN revision BIGINT NOT NULL DEFAULT 1;
+
+ALTER TABLE operations
+    ADD COLUMN delai_jours INTEGER,
+    ADD COLUMN regle_escalade_id UUID;
+
+CREATE INDEX idx_operations_delai_jours ON operations(delai_jours);
+
+CREATE TABLE historique_operations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    dossier_id UUID NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,
+    operation_id UUID NOT NULL REFERENCES operations(id),
+    numero_ordre INTEGER NOT NULL,
+    arrivee TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    echeance TIMESTAMP,
+    pris_en_charge_par_id VARCHAR(100),
+    pris_en_charge_par_nom VARCHAR(255),
+    pris_en_charge_le TIMESTAMP,
+    decision VARCHAR(30),
+    commentaire TEXT,
+    date_decision TIMESTAMP,
+    courante BOOLEAN NOT NULL DEFAULT true,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100),
+    modifie_par VARCHAR(100),
+    CONSTRAINT ck_historique_operations_decision
+        CHECK (decision IS NULL OR decision IN ('VALIDE', 'COMPLEMENT_DEMANDE', 'REFUSE'))
+);
+
+CREATE INDEX idx_historique_operations_dossier_id ON historique_operations(dossier_id);
+CREATE INDEX idx_historique_operations_operation_id ON historique_operations(operation_id);
+CREATE INDEX idx_historique_operations_courante ON historique_operations(dossier_id) WHERE courante = true;
+CREATE INDEX idx_historique_operations_echeance ON historique_operations(echeance) WHERE decision IS NULL;
+
+CREATE UNIQUE INDEX uk_historique_operations_courante
+    ON historique_operations(dossier_id) WHERE courante = true;
+=== backend/src/main/resources/db/migration/V12__code_suivi_dossier.sql
+-- V12 : code de suivi du dossier (CDC page 7).
+-- Permet au citoyen de suivre et compléter son dossier sans authentification.
+-- Format : 4 lettres/chiffres - 4 lettres/chiffres (ex: K7M2-9QXA).
+-- Généré au passage BROUILLON -> SOUMIS.
+
+ALTER TABLE dossiers
+    ADD COLUMN code_suivi VARCHAR(20) UNIQUE;
+
+CREATE INDEX idx_dossiers_code_suivi ON dossiers(code_suivi);
+=== backend/src/main/resources/db/migration/V13__observations.sql
+-- V13 : observations (notes de travail des agents sur un dossier).
+-- Une observation est immuable : pas de mise à jour, pas de suppression.
+-- Distincte de l'audit (qui trace les transitions) et des commentaires
+-- de décision (qui sont attachés à une ligne d'historique_operations).
+
+CREATE TABLE observations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    dossier_id UUID NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,
+    auteur_id VARCHAR(100) NOT NULL,
+    auteur_nom VARCHAR(255),
+    auteur_type VARCHAR(20) NOT NULL DEFAULT 'AGENT',
+    contenu TEXT NOT NULL,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_observations_dossier_id ON observations(dossier_id);
+CREATE INDEX idx_observations_date_creation ON observations(date_creation);
+=== backend/src/main/resources/db/migration/V15__escalade.sql
+-- V15 : escalade des operations en retard (CDC page 2).
+-- Le scheduler parcourt les historique_operations avec decision IS NULL
+-- et echeance < now(). Chaque ligne est marquee pour ne pas renotifier.
+
+ALTER TABLE historique_operations
+    ADD COLUMN escalade_envoyee_le TIMESTAMP;
+
+CREATE INDEX idx_historique_operations_escalade
+    ON historique_operations(echeance)
+ WHERE decision IS NULL AND escalade_envoyee_le IS NULL;
+=== backend/src/main/resources/db/migration/V2__create_catalogue.sql
+-- Catalogue des procédures : Procedure → ProcedureVersion → Operation → Champ
+
+CREATE TABLE procedures (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code VARCHAR(50) NOT NULL UNIQUE,
+    libelle VARCHAR(255) NOT NULL,
+    description TEXT,
+    active BOOLEAN NOT NULL DEFAULT true,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100),
+    modifie_par VARCHAR(100)
+);
+
+CREATE INDEX idx_procedures_code ON procedures(code);
+CREATE INDEX idx_procedures_active ON procedures(active);
+
+CREATE TABLE procedure_versions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    procedure_id UUID NOT NULL REFERENCES procedures(id) ON DELETE CASCADE,
+    version_numero INTEGER NOT NULL,
+    libelle VARCHAR(255) NOT NULL,
+    description TEXT,
+    date_debut_validite DATE NOT NULL,
+    date_fin_validite DATE,
+    active BOOLEAN NOT NULL DEFAULT true,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100),
+    modifie_par VARCHAR(100),
+    UNIQUE (procedure_id, version_numero)
+);
+
+CREATE INDEX idx_procedure_versions_procedure_id ON procedure_versions(procedure_id);
+CREATE INDEX idx_procedure_versions_active ON procedure_versions(active);
+CREATE INDEX idx_procedure_versions_dates ON procedure_versions(date_debut_validite, date_fin_validite);
+
+CREATE TABLE operations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    procedure_version_id UUID NOT NULL REFERENCES procedure_versions(id) ON DELETE CASCADE,
+    code VARCHAR(50) NOT NULL,
+    libelle VARCHAR(255) NOT NULL,
+    description TEXT,
+    ordre INTEGER NOT NULL DEFAULT 0,
+    type_operation VARCHAR(30) NOT NULL DEFAULT 'SAISIE', -- SAISIE, VALIDATION, DECISION, NOTIFICATION, EXTERNE
+    est_obligatoire BOOLEAN NOT NULL DEFAULT true,
+    active BOOLEAN NOT NULL DEFAULT true,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100),
+    modifie_par VARCHAR(100),
+    UNIQUE (procedure_version_id, code)
+);
+
+CREATE INDEX idx_operations_procedure_version_id ON operations(procedure_version_id);
+CREATE INDEX idx_operations_ordre ON operations(procedure_version_id, ordre);
+CREATE INDEX idx_operations_type ON operations(type_operation);
+
+CREATE TABLE champs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    operation_id UUID NOT NULL REFERENCES operations(id) ON DELETE CASCADE,
+    code VARCHAR(50) NOT NULL,
+    libelle VARCHAR(255) NOT NULL,
+    description TEXT,
+    type_champ VARCHAR(30) NOT NULL, -- TEXTE, NOMBRE, DATE, BOOLEAN, LISTE, FICHIER, MONTANT, EMAIL, TELEPHONE
+    options_json JSONB, -- pour LISTE: ["opt1","opt2"], pour MONTANT: {"devise":"XOF","decimales":0}
+    validation_regex VARCHAR(500),
+    validation_message VARCHAR(255),
+    ordre INTEGER NOT NULL DEFAULT 0,
+    est_obligatoire BOOLEAN NOT NULL DEFAULT false,
+    est_visible BOOLEAN NOT NULL DEFAULT true,
+    est_en_ligne BOOLEAN NOT NULL DEFAULT true, -- affiché dans le formulaire en ligne
+    valeur_defaut TEXT,
+    aide_contextuelle TEXT,
+    active BOOLEAN NOT NULL DEFAULT true,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100),
+    modifie_par VARCHAR(100),
+    UNIQUE (operation_id, code)
+);
+
+CREATE INDEX idx_champs_operation_id ON champs(operation_id);
+CREATE INDEX idx_champs_ordre ON champs(operation_id, ordre);
+CREATE INDEX idx_champs_type ON champs(type_champ);=== backend/src/main/resources/db/migration/V3__create_runtime.sql
+-- Runtime : Dossier → ChampValeur, HistoriqueEtat
+
+CREATE TABLE dossiers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    reference VARCHAR(100) NOT NULL UNIQUE,
+    procedure_version_id UUID NOT NULL REFERENCES procedure_versions(id),
+    usager_id VARCHAR(100) NOT NULL, -- clé externe vers service usager (Keycloak sub, etc.)
+    usager_nom VARCHAR(255),
+    usager_email VARCHAR(255),
+    usager_telephone VARCHAR(50),
+    statut VARCHAR(30) NOT NULL DEFAULT 'BROUILLON', -- BROUILLON, EN_COURS, EN_INSTRUCTION, VALIDE, REJETE, CLOTURE, ANNULE
+    operation_courante_id UUID REFERENCES operations(id),
+    date_depot TIMESTAMP,
+    date_derniere_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_cloture TIMESTAMP,
+    motif_rejet TEXT,
+    agent_instructeur_id VARCHAR(100),
+    agent_instructeur_nom VARCHAR(255),
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100),
+    modifie_par VARCHAR(100)
+);
+
+CREATE INDEX idx_dossiers_reference ON dossiers(reference);
+CREATE INDEX idx_dossiers_procedure_version_id ON dossiers(procedure_version_id);
+CREATE INDEX idx_dossiers_usager_id ON dossiers(usager_id);
+CREATE INDEX idx_dossiers_statut ON dossiers(statut);
+CREATE INDEX idx_dossiers_operation_courante_id ON dossiers(operation_courante_id);
+CREATE INDEX idx_dossiers_date_depot ON dossiers(date_depot);
+CREATE INDEX idx_dossiers_agent_instructeur_id ON dossiers(agent_instructeur_id);
+
+CREATE TABLE champ_valeurs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    dossier_id UUID NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,
+    champ_id UUID NOT NULL REFERENCES champs(id) ON DELETE CASCADE,
+    operation_id UUID NOT NULL REFERENCES operations(id) ON DELETE CASCADE,
+    valeur_text TEXT,
+    valeur_nombre NUMERIC(20, 6),
+    valeur_date DATE,
+    valeur_boolean BOOLEAN,
+    valeur_json JSONB, -- pour LISTE, FICHIER (métadonnées), MONTANT
+    fichier_nom VARCHAR(255),
+    fichier_type VARCHAR(100),
+    fichier_taille BIGINT,
+    fichier_donnees BYTEA,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    modifie_par VARCHAR(100),
+    UNIQUE (dossier_id, champ_id)
+);
+
+CREATE INDEX idx_champ_valeurs_dossier_id ON champ_valeurs(dossier_id);
+CREATE INDEX idx_champ_valeurs_champ_id ON champ_valeurs(champ_id);
+CREATE INDEX idx_champ_valeurs_operation_id ON champ_valeurs(operation_id);
+
+CREATE TABLE historique_etats (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    dossier_id UUID NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,
+    operation_id UUID REFERENCES operations(id),
+    ancien_statut VARCHAR(30),
+    nouveau_statut VARCHAR(30) NOT NULL,
+    commentaire TEXT,
+    metadonnees_json JSONB, -- ex: { "agent": "user123", "duree_ms": 1500, "api": "validation" }
+    date_transition TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    auteur_id VARCHAR(100) NOT NULL,
+    auteur_nom VARCHAR(255),
+    auteur_type VARCHAR(20) NOT NULL DEFAULT 'USAGER', -- USAGER, AGENT, SYSTEM, EXTERNE
+    ip_adresse VARCHAR(45),
+    user_agent TEXT
+);
+
+CREATE INDEX idx_historique_etats_dossier_id ON historique_etats(dossier_id);
+CREATE INDEX idx_historique_etats_date_transition ON historique_etats(date_transition);
+CREATE INDEX idx_historique_etats_auteur_id ON historique_etats(auteur_id);
+CREATE INDEX idx_historique_etats_auteur_type ON historique_etats(auteur_type);=== backend/src/main/resources/db/migration/V4__create_actes_audit_notifications.sql
+-- Sorties et traçabilité : ActeDelivre, Audit, Notification
+
+CREATE TABLE actes_delivres (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    dossier_id UUID NOT NULL REFERENCES dossiers(id) ON DELETE CASCADE,
+    type_acte VARCHAR(50) NOT NULL, -- EXTRAIT_CASIER_JUDICIAIRE, ATTESTATION, CERTIFICAT, RECEPISSE, AUTRE
+    reference VARCHAR(100) NOT NULL UNIQUE,
+    libelle VARCHAR(255) NOT NULL,
+    contenu_json JSONB, -- données structurées de l'acte
+    fichier_nom VARCHAR(255),
+    fichier_type VARCHAR(100),
+    fichier_taille BIGINT,
+    fichier_donnees BYTEA,
+    date_delivrance TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_expiration TIMESTAMP,
+    agent_delivreur_id VARCHAR(100),
+    agent_delivreur_nom VARCHAR(255),
+    statut VARCHAR(30) NOT NULL DEFAULT 'DELIVRE', -- DELIVRE, ANNULE, REVOQUE
+    motif_annulation TEXT,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100),
+    modifie_par VARCHAR(100)
+);
+
+CREATE INDEX idx_actes_delivres_dossier_id ON actes_delivres(dossier_id);
+CREATE INDEX idx_actes_delivres_reference ON actes_delivres(reference);
+CREATE INDEX idx_actes_delivres_type_acte ON actes_delivres(type_acte);
+CREATE INDEX idx_actes_delivres_date_delivrance ON actes_delivres(date_delivrance);
+CREATE INDEX idx_actes_delivres_statut ON actes_delivres(statut);
+
+CREATE TABLE audits (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- Contexte de l'action audité
+    entite_type VARCHAR(50) NOT NULL, -- DOSSIER, PROCEDURE, OPERATION, CHAMP, ACTE, UTILISATEUR
+    entite_id UUID NOT NULL,
+    action VARCHAR(30) NOT NULL, -- CREATION, MODIFICATION, SUPPRESSION, CONSULTATION, TRANSITION_ETAT, DELIVRANCE
+    -- Avant/Après pour MODIFICATION
+    ancienne_valeur_json JSONB,
+    nouvelle_valeur_json JSONB,
+    -- Métadonnées
+    auteur_id VARCHAR(100) NOT NULL,
+    auteur_nom VARCHAR(255),
+    auteur_type VARCHAR(20) NOT NULL DEFAULT 'USAGER', -- USAGER, AGENT, SYSTEM, EXTERNE
+    ip_adresse VARCHAR(45),
+    user_agent TEXT,
+    -- Session/correlation
+    session_id VARCHAR(100),
+    correlation_id VARCHAR(100),
+    -- Résultat
+    succes BOOLEAN NOT NULL DEFAULT true,
+    message_erreur TEXT,
+    -- Horodatage immuable
+    date_action TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Audit : INSERT ONLY, jamais UPDATE ni DELETE
+CREATE INDEX idx_audits_entite ON audits(entite_type, entite_id);
+CREATE INDEX idx_audits_auteur ON audits(auteur_id);
+CREATE INDEX idx_audits_date ON audits(date_action);
+CREATE INDEX idx_audits_action ON audits(action);
+CREATE INDEX idx_audits_correlation ON audits(correlation_id);
+CREATE INDEX idx_audits_session ON audits(session_id);
+
+COMMENT ON TABLE audits IS 'Audit trail immutable : seules des INSERT sont autorisées. Pas de UPDATE ni DELETE.';
+
+CREATE TABLE notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    destinataire_id VARCHAR(100) NOT NULL,
+    destinataire_email VARCHAR(255),
+    destinataire_telephone VARCHAR(50),
+    type_notification VARCHAR(30) NOT NULL, -- EMAIL, SMS, PUSH, IN_APP
+    canal VARCHAR(30) NOT NULL, -- EMAIL, SMS, WEBSOCKET, WEBHOOK
+    sujet VARCHAR(255) NOT NULL,
+    corps TEXT NOT NULL,
+    metadonnees_json JSONB, -- { "dossier_id": "...", "acte_id": "...", "template": "..." }
+    priorite INTEGER NOT NULL DEFAULT 0, -- -1 basse, 0 normale, 1 haute, 2 critique
+    statut VARCHAR(30) NOT NULL DEFAULT 'EN_ATTENTE', -- EN_ATTENTE, ENVOYE, ECHEC, LU
+    tentatives INTEGER NOT NULL DEFAULT 0,
+    max_tentatives INTEGER NOT NULL DEFAULT 3,
+    dernier_essai TIMESTAMP,
+    date_envoi TIMESTAMP,
+    erreur_message TEXT,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cree_par VARCHAR(100)
+);
+
+CREATE INDEX idx_notifications_destinataire ON notifications(destinataire_id);
+CREATE INDEX idx_notifications_statut ON notifications(statut);
+CREATE INDEX idx_notifications_type_canal ON notifications(type_notification, canal);
+CREATE INDEX idx_notifications_date_creation ON notifications(date_creation);
+CREATE INDEX idx_notifications_priorite ON notifications(priorite DESC, date_creation);=== backend/src/main/resources/db/migration/V5__data_casier_judiciaire.sql
+-- Donnees de reference : procedure Casier judiciaire (phases 0 a 5)
+-- 1 procedure, 1 version, 6 operations, 38 champs
+
+INSERT INTO procedures (code, libelle, description, active, date_creation, cree_par)
+VALUES (
+    'CASIER_JUD',
+    'Demande d''extrait de casier judiciaire',
+    'Procédure de demande et délivrance d''extrait de casier judiciaire (bulletins n°1, n°2, n°3) pour les personnes physiques et morales.',
+    true, NOW(), 'system'
+)
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO procedure_versions (procedure_id, version_numero, libelle, description, date_debut_validite, active, date_creation, cree_par)
+SELECT id, 1, 'Version 1 - Procédure standard',
+    'Version initiale avec 6 phases : dépôt, vérification, instruction, validation, délivrance, clôture.',
+    CURRENT_DATE, true, NOW(), 'system'
+FROM procedures WHERE code = 'CASIER_JUD'
+ON CONFLICT (procedure_id, version_numero) DO NOTHING;
+
+INSERT INTO operations (procedure_version_id, code, libelle, description, ordre, type_operation, est_obligatoire, active, date_creation, cree_par)
+SELECT pv.id, v.code, v.libelle, v.description, v.ordre, v.type_operation, true, true, NOW(), 'system'
+FROM (VALUES
+    ('DEPOT', 'Dépôt de la demande', 'Le demandeur soumet sa demande d''extrait de casier judiciaire avec les pièces justificatives.', 0, 'SAISIE'),
+    ('VERIFICATION_PIECES', 'Vérification des pièces', 'L''agent vérifie la complétude et la validité des pièces fournies.', 1, 'VALIDATION'),
+    ('INSTRUCTION', 'Instruction du dossier', 'Consultation du casier judiciaire national, vérification des mentions, décision de délivrance ou refus.', 2, 'INSTRUCTION'),
+    ('VALIDATION', 'Validation de la décision', 'Le supérieur hiérarchique valide la décision d''octroi ou de refus.', 3, 'VALIDATION'),
+    ('DELIVRANCE', 'Délivrance de l''acte', 'Génération et remise de l''extrait de casier judiciaire au demandeur.', 4, 'DELIVRANCE'),
+    ('CLOTURE', 'Clôture du dossier', 'Archivage du dossier, notification de fin de procédure.', 5, 'CLOTURE')
+) AS v(code, libelle, description, ordre, type_operation)
+JOIN procedures p ON p.code = 'CASIER_JUD'
+JOIN procedure_versions pv ON pv.procedure_id = p.id AND pv.version_numero = 1
+ON CONFLICT (procedure_version_id, code) DO NOTHING;
+
+INSERT INTO champs (operation_id, code, libelle, description, type_champ, options_json, validation_regex, validation_message, ordre, est_obligatoire, est_visible, est_en_ligne, valeur_defaut, aide_contextuelle, active, date_creation, cree_par)
+SELECT o.id, v.code, v.libelle, v.description, v.type_champ, CAST(v.options_json AS jsonb), v.regex, v.message, v.ordre, v.obligatoire, true, v.en_ligne, v.defaut, v.aide, true, NOW(), 'system'
+FROM (VALUES
+    -- DEPOT (14 champs)
+    ('DEPOT', 'TYPE_DEMANDEUR', 'Type de demandeur', 'Personne physique ou morale', 'LISTE', '["PHYSIQUE","MORALE"]', NULL, NULL, 0, true, true, 'PHYSIQUE', 'Sélectionnez le type de demandeur'),
+    ('DEPOT', 'CIVILITE', 'Civilité', 'Monsieur, Madame, etc.', 'LISTE', '["M","MME","MLLE"]', NULL, NULL, 1, false, true, 'M', 'Civilité du demandeur'),
+    ('DEPOT', 'NOM', 'Nom de famille', 'Nom de naissance ou nom d''usage', 'TEXTE', NULL, '^[A-ZÀÂÄÉÈÊËÏÎÔÖÙÛÜŸÇa-zàâäéèêëïîôöùûüÿç\-\s]{1,100}$', 'Nom invalide (lettres, tirets, espaces uniquement)', 2, true, true, NULL, 'Nom de famille du demandeur'),
+    ('DEPOT', 'PRENOMS', 'Prénoms', 'Tous les prénoms usuels', 'TEXTE', NULL, '^[A-ZÀÂÄÉÈÊËÏÎÔÖÙÛÜŸÇa-zàâäéèêëïîôöùûüÿç\-\s]{1,150}$', 'Prénoms invalides', 3, true, true, NULL, 'Prénoms du demandeur'),
+    ('DEPOT', 'DATE_NAISSANCE', 'Date de naissance', 'JJ/MM/AAAA', 'DATE', NULL, NULL, NULL, 4, true, true, NULL, 'Date de naissance du demandeur'),
+    ('DEPOT', 'LIEU_NAISSANCE', 'Lieu de naissance', 'Commune et pays de naissance', 'TEXTE', NULL, NULL, NULL, 5, true, true, NULL, 'Ville et pays de naissance'),
+    ('DEPOT', 'NATIONALITE', 'Nationalité', 'Nationalité du demandeur', 'LISTE', '["BURKINABE","FRANCAISE","AUTRE"]', NULL, NULL, 6, true, true, 'BURKINABE', 'Nationalité du demandeur'),
+    ('DEPOT', 'NUM_PIECE_IDENTITE', 'Numéro pièce d''identité', 'CNI, passeport ou titre de séjour', 'TEXTE', NULL, '^[A-Z0-9]{6,20}$', 'Numéro de pièce invalide', 7, true, true, NULL, 'Numéro de la carte d''identité ou du passeport'),
+    ('DEPOT', 'TYPE_BULLETIN', 'Type de bulletin demandé', 'Bulletin n°1, n°2 ou n°3', 'LISTE', '["B1","B2","B3"]', NULL, NULL, 8, true, true, 'B3', 'B3 pour usage personnel, B2 pour administration, B1 pour judiciaire'),
+    ('DEPOT', 'EMAIL', 'Adresse email', 'Pour notification de disponibilité', 'EMAIL', NULL, '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$', 'Format email invalide', 9, true, true, NULL, 'Email pour recevoir la notification'),
+    ('DEPOT', 'TELEPHONE', 'Numéro de téléphone', 'Format international +226 XX XX XX XX', 'TELEPHONE', NULL, '^\+?[0-9\s\-]{8,20}$', 'Format téléphone invalide', 10, false, true, NULL, 'Téléphone pour contact'),
+    ('DEPOT', 'ADRESSE_POSTALE', 'Adresse postale', 'Adresse complète pour envoi postal', 'TEXTE', NULL, NULL, NULL, 11, false, true, NULL, 'Adresse pour envoi de l''acte par courrier'),
+    ('DEPOT', 'PIECE_IDENTITE', 'Pièce d''identité (scan)', 'Recto/verso CNI ou passeport', 'FICHIER', '{"types_acceptes":["image/jpeg","image/png","application/pdf"],"taille_max_mo":5}', NULL, NULL, 12, true, true, NULL, 'Scan lisible de la pièce d''identité'),
+    ('DEPOT', 'MANDAT', 'Mandat (si tiers)', 'Procuration si demande par un tiers', 'FICHIER', '{"types_acceptes":["image/jpeg","image/png","application/pdf"],"taille_max_mo":5}', NULL, NULL, 13, false, true, NULL, 'Procuration signée si demande par un tiers'),
+
+    -- VERIFICATION_PIECES (5 champs)
+    ('VERIFICATION_PIECES', 'PIECES_COMPLETES', 'Pièces complètes ?', 'Toutes les pièces requises sont fournies', 'BOOLEAN', NULL, NULL, NULL, 0, true, false, 'false', 'Cochez si le dossier est complet'),
+    ('VERIFICATION_PIECES', 'PIECES_MANQUANTES', 'Pièces manquantes', 'Liste des pièces à demander au demandeur', 'TEXTE', NULL, NULL, NULL, 1, false, false, NULL, 'Détaillez les pièces manquantes'),
+    ('VERIFICATION_PIECES', 'DATE_VERIFICATION', 'Date de vérification', 'Date à laquelle l''agent a vérifié', 'DATE', NULL, NULL, NULL, 2, true, false, NULL, 'Date de la vérification'),
+    ('VERIFICATION_PIECES', 'AGENT_VERIFICATEUR', 'Agent vérificateur', 'Identifiant de l''agent', 'TEXTE', NULL, NULL, NULL, 3, true, false, NULL, 'Votre identifiant agent'),
+    ('VERIFICATION_PIECES', 'COMMENTAIRE_VERIFICATION', 'Commentaire', 'Observations sur les pièces', 'TEXTE', NULL, NULL, NULL, 4, false, false, NULL, 'Commentaire libre'),
+
+    -- INSTRUCTION (6 champs)
+    ('INSTRUCTION', 'RESULTAT_CONSULTATION', 'Résultat consultation casier', 'Mentions trouvées ou casier vierge', 'LISTE', '["VIERGE","AVEC_MENTIONS","ERREUR_CONSULTATION"]', NULL, NULL, 0, true, false, NULL, 'Résultat de la consultation du casier national'),
+    ('INSTRUCTION', 'MENTIONS_DETAILLEES', 'Mentions détaillées', 'Détail des condamnations si applicable', 'TEXTE', NULL, NULL, NULL, 1, false, false, NULL, 'Liste des mentions (nature, date, juridiction)'),
+    ('INSTRUCTION', 'DECISION_INSTRUCTION', 'Décision', 'Accorder ou refuser la délivrance', 'LISTE', '["ACCORDER","REFUSER","AJOURNER"]', NULL, NULL, 2, true, false, NULL, 'Décision de l''instructeur'),
+    ('INSTRUCTION', 'MOTIF_REFUS', 'Motif de refus', 'Si décision = REFUSER', 'TEXTE', NULL, NULL, NULL, 3, false, false, NULL, 'Motif juridique du refus'),
+    ('INSTRUCTION', 'DATE_INSTRUCTION', 'Date d''instruction', 'Date de traitement', 'DATE', NULL, NULL, NULL, 4, true, false, NULL, 'Date de l''instruction'),
+    ('INSTRUCTION', 'INSTRUCTEUR', 'Instructeur', 'Identifiant de l''instructeur', 'TEXTE', NULL, NULL, NULL, 5, true, false, NULL, 'Votre identifiant'),
+
+    -- VALIDATION (4 champs)
+    ('VALIDATION', 'VALIDATION_SUPERIEUR', 'Validation du supérieur', 'Approuver ou rejeter la décision', 'LISTE', '["APPROUVEE","REJETEE","RETOUR_INSTRUCTION"]', NULL, NULL, 0, true, false, NULL, 'Décision du supérieur hiérarchique'),
+    ('VALIDATION', 'COMMENTAIRE_VALIDATION', 'Commentaire validation', 'Observations du supérieur', 'TEXTE', NULL, NULL, NULL, 1, false, false, NULL, 'Commentaire du supérieur'),
+    ('VALIDATION', 'DATE_VALIDATION', 'Date de validation', 'Date de la décision hiérarchique', 'DATE', NULL, NULL, NULL, 2, true, false, NULL, 'Date de validation'),
+    ('VALIDATION', 'VALIDATEUR', 'Validateur', 'Identifiant du supérieur', 'TEXTE', NULL, NULL, NULL, 3, true, false, NULL, 'Votre identifiant'),
+
+    -- DELIVRANCE (5 champs)
+    ('DELIVRANCE', 'MODE_DELIVRANCE', 'Mode de délivrance', 'Remise en main propre, courrier, numérique', 'LISTE', '["MAIN_PROPRE","COURRIER","NUMERIQUE"]', NULL, NULL, 0, true, false, 'MAIN_PROPRE', 'Mode de remise de l''acte'),
+    ('DELIVRANCE', 'NUMERO_ACTE', 'Numéro d''acte', 'Numéro unique de l''extrait délivré', 'TEXTE', NULL, '^CJ-[0-9]{4}-[0-9]{6}$', 'Format : CJ-YYYY-NNNNNN', 1, true, false, NULL, 'Numéro unique de l''extrait'),
+    ('DELIVRANCE', 'DATE_DELIVRANCE', 'Date de délivrance', 'Date de remise effective', 'DATE', NULL, NULL, NULL, 2, true, false, NULL, 'Date de délivrance'),
+    ('DELIVRANCE', 'AGENT_DELIVREUR', 'Agent délivreur', 'Identifiant de l''agent qui remet l''acte', 'TEXTE', NULL, NULL, NULL, 3, true, false, NULL, 'Votre identifiant'),
+    ('DELIVRANCE', 'SIGNATURE_DEMANDEUR', 'Signature demandeur', 'Accusé de réception (numérique ou scan)', 'FICHIER', '{"types_acceptes":["image/jpeg","image/png","application/pdf"],"taille_max_mo":2}', NULL, NULL, 4, false, false, NULL, 'Signature ou accusé de réception'),
+
+    -- CLOTURE (4 champs)
+    ('CLOTURE', 'DATE_CLOTURE', 'Date de clôture', 'Date de fin de procédure', 'DATE', NULL, NULL, NULL, 0, true, false, NULL, 'Date de clôture du dossier'),
+    ('CLOTURE', 'AGENT_CLOTURE', 'Agent clôturant', 'Identifiant de l''agent clôturant', 'TEXTE', NULL, NULL, NULL, 1, true, false, NULL, 'Votre identifiant'),
+    ('CLOTURE', 'ARCHIVE_REFERENCE', 'Référence archivage', 'Cote d''archivage du dossier', 'TEXTE', NULL, NULL, NULL, 2, false, false, NULL, 'Référence dans le système d''archivage'),
+    ('CLOTURE', 'NOTIFICATION_ENVOYEE', 'Notification finale envoyée ?', 'Confirmation envoi notification clôture', 'BOOLEAN', NULL, NULL, NULL, 3, true, false, 'false', 'Notification envoyée au demandeur')
+) AS v(op_code, code, libelle, description, type_champ, options_json, regex, message, ordre, obligatoire, en_ligne, defaut, aide)
+JOIN procedures p ON p.code = 'CASIER_JUD'
+JOIN procedure_versions pv ON pv.procedure_id = p.id AND pv.version_numero = 1
+JOIN operations o ON o.procedure_version_id = pv.id AND o.code = v.op_code
+ON CONFLICT (operation_id, code) DO NOTHING;
+=== backend/src/main/resources/db/migration/V6__statuts_dossier_acte.sql
+-- Alignement des statuts sur le CDC (doc de reprise).
+-- Avant : dossiers = BROUILLON, EN_COURS, EN_INSTRUCTION, VALIDE, REJETE, CLOTURE, ANNULE
+--         actes    = DELIVRE, ANNULE, REVOQUE
+-- Après : dossiers = BROUILLON, SOUMIS, EN_COURS, EN_ATTENTE_COMPLEMENT, ACCEPTE, REFUSE, ANNULE
+--         actes    = VALIDE, REVOQUE, ANNULE
+
+-- =====================================================================
+-- 1. Conversion des dossiers existants (idempotent : UPDATE sans effet si vide)
+-- =====================================================================
+
+UPDATE dossiers SET statut = 'EN_COURS' WHERE statut = 'EN_INSTRUCTION';
+
+-- CLOTURE : si motif_rejet renseigné -> REFUSE, sinon ACCEPTE
+UPDATE dossiers SET statut = 'REFUSE'
+ WHERE statut IN ('CLOTURE', 'VALIDE') AND motif_rejet IS NOT NULL;
+UPDATE dossiers SET statut = 'ACCEPTE'
+ WHERE statut IN ('CLOTURE', 'VALIDE') AND motif_rejet IS NULL;
+
+UPDATE dossiers SET statut = 'REFUSE' WHERE statut = 'REJETE';
+
+-- =====================================================================
+-- 2. Contrainte CHECK sur dossiers.statut
+-- =====================================================================
+
+ALTER TABLE dossiers
+  ADD CONSTRAINT ck_dossiers_statut
+  CHECK (statut IN ('BROUILLON','SOUMIS','EN_COURS','EN_ATTENTE_COMPLEMENT','ACCEPTE','REFUSE','ANNULE'));
+
+-- =====================================================================
+-- 3. Conversion des actes existants
+-- =====================================================================
+
+UPDATE actes_delivres SET statut = 'VALIDE' WHERE statut = 'DELIVRE';
+
+-- La colonne motif_annulation est renommée en motif_revocation (cohérence CDC)
+ALTER TABLE actes_delivres RENAME COLUMN motif_annulation TO motif_revocation;
+
+-- Défaut aligné sur l'enum Java
+ALTER TABLE actes_delivres ALTER COLUMN statut SET DEFAULT 'VALIDE';
+
+-- =====================================================================
+-- 4. Contrainte CHECK sur actes_delivres.statut
+-- =====================================================================
+
+ALTER TABLE actes_delivres
+  ADD CONSTRAINT ck_actes_delivres_statut
+  CHECK (statut IN ('VALIDE','REVOQUE','ANNULE'));
+
+-- =====================================================================
+-- 5. Unicité : un seul acte VALIDE par dossier (CDC page 4)
+-- =====================================================================
+-- Nettoyage préalable : si plusieurs VALIDE existent pour un dossier,
+-- on garde le plus récent, les autres passent à REVOQUE.
+
+WITH doublons AS (
+    SELECT id, ROW_NUMBER() OVER (PARTITION BY dossier_id ORDER BY date_delivrance DESC, id) AS rn
+    FROM actes_delivres
+    WHERE statut = 'VALIDE'
+)
+UPDATE actes_delivres a
+   SET statut = 'REVOQUE',
+       motif_revocation = COALESCE(a.motif_revocation, 'Doublon résolu par migration V6')
+  FROM doublons d
+ WHERE a.id = d.id AND d.rn > 1;
+
+CREATE UNIQUE INDEX uk_actes_valide_par_dossier
+    ON actes_delivres(dossier_id)
+ WHERE statut = 'VALIDE';
+=== backend/src/main/resources/db/migration/V7__sequence_reference_dossier.sql
+-- Séquence pour la génération des références de dossier (D-0042, D-0043, ...).
+-- Démarrée à 42 pour cohérence avec le cas de référence du CDC.
+
+CREATE SEQUENCE seq_dossiers_reference START 42 INCREMENT 1;
+=== backend/src/main/resources/db/migration/V8__statut_versions.sql
+-- Alignement du modèle ProcedureVersion sur le diagramme de classe du CDC.
+-- Remplace active:Boolean par statut:StatutVersion (BROUILLON, EN_VIGUEUR, REMPLACEE).
+
+-- 1. Nouvelle colonne statut (BROUILLON par défaut)
+ALTER TABLE procedure_versions ADD COLUMN statut VARCHAR(20) NOT NULL DEFAULT 'BROUILLON';
+
+-- 2. Conversion des données : tout ce qui était actif devient EN_VIGUEUR
+UPDATE procedure_versions SET statut = 'EN_VIGUEUR' WHERE active = true;
+-- (les autres restent BROUILLON — état initial de toute nouvelle version)
+
+-- 3. Contrainte CHECK (3 valeurs autorisées)
+ALTER TABLE procedure_versions ADD CONSTRAINT ck_procedure_versions_statut
+  CHECK (statut IN ('BROUILLON','EN_VIGUEUR','REMPLACEE'));
+
+-- 4. Index (remplace celui sur `active`)
+DROP INDEX IF EXISTS idx_procedure_versions_active;
+CREATE INDEX idx_procedure_versions_statut ON procedure_versions(statut);
+
+-- 5. Suppression de l'ancienne colonne
+ALTER TABLE procedure_versions DROP COLUMN active;
+=== backend/src/main/resources/db/migration/V9__create_organisations_utilisateurs.sql
+-- V9 : organisations, profils, utilisateurs, affectations (CDC phase 0.1)
+-- Keycloak fournit l'authentification (sub = utilisateurs.id).
+-- Notre base gère les profils métier (SUPER_ADMIN, etc.) et les affectations.
+
+CREATE TABLE organisations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nom VARCHAR(255) NOT NULL,
+    parent_id UUID REFERENCES organisations(id) ON DELETE SET NULL,
+    active BOOLEAN NOT NULL DEFAULT true,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_organisations_parent_id ON organisations(parent_id);
+
+CREATE TABLE profils (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code VARCHAR(50) NOT NULL UNIQUE,
+    nom VARCHAR(255) NOT NULL,
+    description TEXT,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE utilisateurs (
+    id UUID PRIMARY KEY,
+    nom VARCHAR(255) NOT NULL,
+    email VARCHAR(255),
+    telephone VARCHAR(50),
+    type_utilisateur VARCHAR(20) NOT NULL,
+    numero_cnib VARCHAR(50),
+    date_naissance DATE,
+    actif BOOLEAN NOT NULL DEFAULT true,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_utilisateurs_type CHECK (type_utilisateur IN ('AGENT', 'CITOYEN'))
+);
+
+CREATE INDEX idx_utilisateurs_type ON utilisateurs(type_utilisateur);
+CREATE INDEX idx_utilisateurs_email ON utilisateurs(email);
+
+CREATE TABLE affectations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    utilisateur_id UUID NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+    organisation_id UUID NOT NULL REFERENCES organisations(id) ON DELETE CASCADE,
+    profil_id UUID NOT NULL REFERENCES profils(id),
+    active BOOLEAN NOT NULL DEFAULT true,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_affectations_unique UNIQUE (utilisateur_id, organisation_id, profil_id)
+);
+
+CREATE INDEX idx_affectations_utilisateur ON affectations(utilisateur_id);
+CREATE INDEX idx_affectations_organisation ON affectations(organisation_id);
+CREATE INDEX idx_affectations_profil ON affectations(profil_id);
+
+INSERT INTO profils (id, code, nom, description) VALUES
+  ('00000000-0000-0000-0000-000000000001', 'SUPER_ADMIN', 'Super administrateur', 'Tous les droits, sur toutes les organisations'),
+  ('00000000-0000-0000-0000-000000000002', 'ADMIN_ORGANISATION', 'Administrateur d organisation', 'Gère une organisation et ses agents'),
+  ('00000000-0000-0000-0000-000000000003', 'RESPONSABLE_PROCEDURE', 'Responsable de procedure', 'Crée et publie des procédures'),
+  ('00000000-0000-0000-0000-000000000004', 'INTERVENANT', 'Intervenant', 'Traite les dossiers qui lui sont assignés')
+ON CONFLICT (code) DO NOTHING;
+##### ENTITES (sans getters/setters)
+=== backend/src/main/java/bf/gov/dgsi/demat/dossier/Dossier.java
+package bf.gov.dgsi.demat.dossier;
+@Entity
+@Table(name = "dossiers", indexes = {
+    @Index(name = "idx_dossiers_reference", columnList = "reference"),
+    @Index(name = "idx_dossiers_procedure_version_id", columnList = "procedureVersionId"),
+    @Index(name = "idx_dossiers_usager_id", columnList = "usagerId"),
+    @Index(name = "idx_dossiers_statut", columnList = "statut"),
+    @Index(name = "idx_dossiers_operation_courante_id", columnList = "operationCouranteId"),
+    @Index(name = "idx_dossiers_date_depot", columnList = "dateDepot"),
+    @Index(name = "idx_dossiers_agent_instructeur_id", columnList = "agentInstructeurId")
+})
+public class Dossier {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @Version
+    @Column(nullable = false)
+    private Long revision = 1L;
+    @Column(nullable = false, unique = true, length = 100)
+    private String reference;
+    @Column(name = "code_suivi", unique = true, length = 20)
+    private String codeSuivi;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "procedure_version_id", nullable = false)
+    private ProcedureVersion procedureVersion;
+    @Column(name = "usager_id", nullable = false, length = 100)
+    private String usagerId;
+    @Column(name = "usager_nom", length = 255)
+    private String usagerNom;
+    @Column(name = "usager_email", length = 255)
+    private String usagerEmail;
+    @Column(name = "usager_telephone", length = 50)
+    private String usagerTelephone;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private StatutDossier statut = StatutDossier.BROUILLON;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "operation_courante_id")
+    private Operation operationCourante;
+    @Column(name = "date_depot")
+    private Instant dateDepot;
+    @Column(name = "date_derniere_modification", nullable = false)
+    private Instant dateDerniereModification = Instant.now();
+    @Column(name = "date_cloture")
+    private Instant dateCloture;
+    @Column(name = "motif_rejet", columnDefinition = "TEXT")
+    private String motifRejet;
+    @Column(name = "agent_instructeur_id", length = 100)
+    private String agentInstructeurId;
+    @Column(name = "agent_instructeur_nom", length = 255)
+    private String agentInstructeurNom;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+        dateDerniereModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+        dateDerniereModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/dossier/ChampValeur.java
+package bf.gov.dgsi.demat.dossier;
+@Entity
+@Table(name = "champ_valeurs", indexes = {
+    @Index(name = "idx_champ_valeurs_dossier_id", columnList = "dossierId"),
+    @Index(name = "idx_champ_valeurs_champ_id", columnList = "champId"),
+    @Index(name = "idx_champ_valeurs_operation_id", columnList = "operationId")
+})
+public class ChampValeur {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "dossier_id", nullable = false)
+    private Dossier dossier;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "champ_id", nullable = false)
+    private Champ champ;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "operation_id", nullable = false)
+    private Operation operation;
+    @Column(name = "valeur_text", columnDefinition = "TEXT")
+    private String valeurText;
+    @Column(name = "valeur_nombre", precision = 20, scale = 6)
+    private BigDecimal valeurNombre;
+    @Column(name = "valeur_date")
+    private LocalDate valeurDate;
+    @Column(name = "valeur_boolean")
+    private Boolean valeurBoolean;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "valeur_json", columnDefinition = "JSONB")
+    private String valeurJson;
+    @Column(name = "fichier_nom", length = 255)
+    private String fichierNom;
+    @Column(name = "fichier_type", length = 100)
+    private String fichierType;
+    @Column(name = "fichier_taille")
+    private Long fichierTaille;
+    @Column(name = "fichier_donnees", columnDefinition = "BYTEA")
+    private byte[] fichierDonnees;
+    @Column(nullable = false)
+    private Boolean courante = true;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    public byte[] getFichierDonnees() { return fichierDonnees; }
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/dossier/HistoriqueOperation.java
+package bf.gov.dgsi.demat.dossier;
+@Entity
+@Table(name = "historique_operations", indexes = {
+    @Index(name = "idx_historique_operations_dossier_id", columnList = "dossier_id"),
+    @Index(name = "idx_historique_operations_operation_id", columnList = "operation_id"),
+    @Index(name = "idx_historique_operations_echeance", columnList = "echeance")
+})
+public class HistoriqueOperation {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "dossier_id", nullable = false)
+    private Dossier dossier;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "operation_id", nullable = false)
+    private Operation operation;
+    @Column(name = "numero_ordre", nullable = false)
+    private Integer numeroOrdre;
+    @Column(nullable = false)
+    private Instant arrivee = Instant.now();
+    private Instant echeance;
+    @Column(name = "pris_en_charge_par_id", length = 100)
+    private String prisEnChargeParId;
+    @Column(name = "pris_en_charge_par_nom", length = 255)
+    private String prisEnChargeParNom;
+    @Column(name = "pris_en_charge_le")
+    private Instant prisEnChargeLe;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 30)
+    private DecisionOperation decision;
+    @Column(columnDefinition = "TEXT")
+    private String commentaire;
+    @Column(name = "date_decision")
+    private Instant dateDecision;
+    @Column(nullable = false)
+    private Boolean courante = true;
+    @Column(name = "escalade_envoyee_le")
+    private Instant escaladeEnvoyeeLe;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    @PrePersist
+    protected void onCreate() {
+        if (arrivee == null) arrivee = Instant.now();
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/dossier/Observation.java
+package bf.gov.dgsi.demat.dossier;
+@Entity
+@Immutable
+@Table(name = "observations", indexes = {
+    @Index(name = "idx_observations_dossier_id", columnList = "dossier_id"),
+    @Index(name = "idx_observations_date_creation", columnList = "date_creation")
+})
+public class Observation {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "dossier_id", nullable = false)
+    private Dossier dossier;
+    @Column(name = "auteur_id", nullable = false, length = 100)
+    private String auteurId;
+    @Column(name = "auteur_nom", length = 255)
+    private String auteurNom;
+    @Column(name = "auteur_type", nullable = false, length = 20)
+    private String auteurType = "AGENT";
+    @Column(nullable = false, columnDefinition = "TEXT")
+    private String contenu;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @PrePersist
+    protected void onCreate() {
+        if (dateCreation == null) dateCreation = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/dossier/HistoriqueEtat.java
+package bf.gov.dgsi.demat.dossier;
+@Entity
+@Immutable
+@Table(name = "historique_etats")
+public class HistoriqueEtat {
+    @Id @GeneratedValue
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "dossier_id", nullable = false)
+    private Dossier dossier;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "operation_id")
+    private Operation operation;
+    @Column(name = "ancien_statut", length = 30)
+    private String ancienStatut;
+    @Column(name = "nouveau_statut", nullable = false, length = 30)
+    private String nouveauStatut;
+    @Column(columnDefinition = "TEXT")
+    private String commentaire;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "metadonnees_json")
+    private String metadonneesJson;
+    @Column(name = "date_transition", nullable = false)
+    private Instant dateTransition;
+    @Column(name = "auteur_id", nullable = false, length = 100)
+    private String auteurId;
+    @Column(name = "auteur_nom", length = 255)
+    private String auteurNom;
+    @Column(name = "auteur_type", nullable = false, length = 20)
+    private String auteurType = "USAGER";
+    @Column(name = "ip_adresse", length = 45)
+    private String ipAdresse;
+    @Column(name = "user_agent", columnDefinition = "TEXT")
+    private String userAgent;
+    @PrePersist
+    protected void onCreate() { dateTransition = Instant.now(); }
+=== backend/src/main/java/bf/gov/dgsi/demat/notification/Notification.java
+package bf.gov.dgsi.demat.notification;
+@Entity
+@Table(name = "notifications", indexes = {
+    @Index(name = "idx_notifications_destinataire", columnList = "destinataireId"),
+    @Index(name = "idx_notifications_statut", columnList = "statut"),
+    @Index(name = "idx_notifications_type_canal", columnList = "typeNotification, canal"),
+    @Index(name = "idx_notifications_date_creation", columnList = "dateCreation"),
+    @Index(name = "idx_notifications_priorite", columnList = "priorite DESC, dateCreation")
+})
+public class Notification {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @Column(name = "destinataire_id", nullable = false, length = 100)
+    private String destinataireId;
+    @Column(name = "destinataire_email", length = 255)
+    private String destinataireEmail;
+    @Column(name = "destinataire_telephone", length = 50)
+    private String destinataireTelephone;
+    @Column(name = "type_notification", nullable = false, length = 30)
+    private String typeNotification;
+    @Column(nullable = false, length = 30)
+    private String canal;
+    @Column(nullable = false, length = 255)
+    private String sujet;
+    @Column(nullable = false, columnDefinition = "TEXT")
+    private String corps;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "metadonnees_json", columnDefinition = "JSONB")
+    private String metadonneesJson;
+    @Column(nullable = false)
+    private Integer priorite = 0;
+    @Column(nullable = false, length = 30)
+    private String statut = "EN_ATTENTE";
+    @Column(nullable = false)
+    private Integer tentatives = 0;
+    @Column(name = "max_tentatives", nullable = false)
+    private Integer maxTentatives = 3;
+    @Column(name = "dernier_essai")
+    private Instant dernierEssai;
+    @Column(name = "date_envoi")
+    private Instant dateEnvoi;
+    @Column(name = "erreur_message", columnDefinition = "TEXT")
+    private String erreurMessage;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/utilisateur/Affectation.java
+package bf.gov.dgsi.demat.utilisateur;
+/**
+ * Rattache un utilisateur à une organisation avec un profil donné.
+ * Un utilisateur peut avoir plusieurs affectations (ex. RESPONSABLE + INTERVENANT).
+ */
+@Entity
+@Table(name = "affectations",
+    uniqueConstraints = {
+        @UniqueConstraint(name = "uk_affectations_unique",
+            columnNames = {"utilisateur_id", "organisation_id", "profil_id"})
+    },
+    indexes = {
+        @Index(name = "idx_affectations_utilisateur", columnList = "utilisateurId"),
+        @Index(name = "idx_affectations_organisation", columnList = "organisationId"),
+        @Index(name = "idx_affectations_profil", columnList = "profilId")
+    })
+public class Affectation {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "utilisateur_id", nullable = false)
+    private Utilisateur utilisateur;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "organisation_id", nullable = false)
+    private Organisation organisation;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "profil_id", nullable = false)
+    private Profil profil;
+    @Column(nullable = false)
+    private Boolean active = true;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/utilisateur/Utilisateur.java
+package bf.gov.dgsi.demat.utilisateur;
+/**
+ * Utilisateur métier. L'id est le "sub" du jeton Keycloak (fourni au premier login).
+ * Le mot de passe est géré exclusivement par Keycloak.
+ */
+@Entity
+@Table(name = "utilisateurs", indexes = {
+    @Index(name = "idx_utilisateurs_type", columnList = "typeUtilisateur"),
+    @Index(name = "idx_utilisateurs_email", columnList = "email")
+})
+public class Utilisateur {
+    public enum TypeUtilisateur { AGENT, CITOYEN }
+    @Id
+    @Column(nullable = false, updatable = false)
+    private UUID id;
+    @Column(nullable = false, length = 255)
+    private String nom;
+    @Column(length = 255)
+    private String email;
+    @Column(length = 50)
+    private String telephone;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "type_utilisateur", nullable = false, length = 20)
+    private TypeUtilisateur typeUtilisateur;
+    @Column(name = "numero_cnib", length = 50)
+    private String numeroCnib;
+    @Column(name = "date_naissance")
+    private LocalDate dateNaissance;
+    @Column(nullable = false)
+    private Boolean actif = true;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/document/Document.java
+package bf.gov.dgsi.demat.document;
+@Entity
+@Table(name = "documents", indexes = {
+    @Index(name = "idx_documents_reference", columnList = "reference"),
+    @Index(name = "idx_documents_statut", columnList = "statut"),
+    @Index(name = "idx_documents_type", columnList = "typeDocument"),
+    @Index(name = "idx_documents_date_creation", columnList = "dateCreation")
+})
+public class Document {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @Column(nullable = false, unique = true, length = 100)
+    private String reference;
+    @Column(nullable = false, length = 255)
+    private String titre;
+    @Column(name = "type_document", nullable = false, length = 50)
+    private String typeDocument;
+    @Column(name = "contenu_text", columnDefinition = "TEXT")
+    private String contenuText;
+    @Column(name = "fichier_nom", length = 255)
+    private String fichierNom;
+    @Column(name = "fichier_type", length = 100)
+    private String fichierType;
+    @Column(name = "fichier_taille")
+    private Long fichierTaille;
+    @Column(name = "fichier_donnees", columnDefinition = "BYTEA")
+    private byte[] fichierDonnees;
+    @Column(nullable = false, length = 30)
+    private String statut = "NOUVEAU";
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    public byte[] getFichierDonnees() { return fichierDonnees; }
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/procedure/Champ.java
+package bf.gov.dgsi.demat.procedure;
+@Entity
+@Table(name = "champs", indexes = {
+    @Index(name = "idx_champs_operation_id", columnList = "operationId"),
+    @Index(name = "idx_champs_ordre", columnList = "operationId, ordre"),
+    @Index(name = "idx_champs_type", columnList = "typeChamp")
+}, uniqueConstraints = {
+    @UniqueConstraint(name = "uk_champs_operation_code", columnNames = {"operation_id", "code"})
+})
+public class Champ {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "operation_id", nullable = false)
+    private Operation operation;
+    @Column(nullable = false, length = 50)
+    private String code;
+    @Column(nullable = false, length = 255)
+    private String libelle;
+    @Column(columnDefinition = "TEXT")
+    private String description;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "type_champ", nullable = false, length = 30)
+    private TypeChamp typeChamp;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "options_json", columnDefinition = "JSONB")
+    private String optionsJson;
+    @Column(name = "validation_regex", length = 500)
+    private String validationRegex;
+    @Column(name = "validation_message", length = 255)
+    private String validationMessage;
+    @Column(nullable = false)
+    private Integer ordre = 0;
+    @Column(name = "est_obligatoire", nullable = false)
+    private Boolean estObligatoire = false;
+    @Column(name = "est_visible", nullable = false)
+    private Boolean estVisible = true;
+    @Column(name = "est_en_ligne", nullable = false)
+    private Boolean estEnLigne = true;
+    @Column(name = "valeur_defaut", columnDefinition = "TEXT")
+    private String valeurDefaut;
+    @Column(name = "aide_contextuelle", columnDefinition = "TEXT")
+    private String aideContextuelle;
+    @Column(nullable = false)
+    private Boolean active = true;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    public enum TypeChamp {
+        TEXTE, NOMBRE, DATE, BOOLEAN, LISTE, FICHIER, MONTANT, EMAIL, TELEPHONE
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/procedure/Procedure.java
+package bf.gov.dgsi.demat.procedure;
+@Entity
+@Table(name = "procedures", indexes = {
+    @Index(name = "idx_procedures_code", columnList = "code"),
+    @Index(name = "idx_procedures_active", columnList = "active")
+})
+public class Procedure {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @Column(nullable = false, unique = true, length = 50)
+    private String code;
+    @Column(nullable = false, length = 255)
+    private String libelle;
+    @Column(columnDefinition = "TEXT")
+    private String description;
+    @Column(nullable = false)
+    private Boolean active = true;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/procedure/Operation.java
+package bf.gov.dgsi.demat.procedure;
+@Entity
+@Table(name = "operations", indexes = {
+    @Index(name = "idx_operations_procedure_version_id", columnList = "procedureVersionId"),
+    @Index(name = "idx_operations_ordre", columnList = "procedureVersionId, ordre"),
+    @Index(name = "idx_operations_type", columnList = "typeOperation")
+}, uniqueConstraints = {
+    @UniqueConstraint(name = "uk_operations_procedure_version_code", columnNames = {"procedure_version_id", "code"})
+})
+public class Operation {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "procedure_version_id", nullable = false)
+    private ProcedureVersion procedureVersion;
+    @Column(nullable = false, length = 50)
+    private String code;
+    @Column(nullable = false, length = 255)
+    private String libelle;
+    @Column(columnDefinition = "TEXT")
+    private String description;
+    @Column(nullable = false)
+    private Integer ordre = 0;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "type_operation", nullable = false, length = 30)
+    private TypeOperation typeOperation = TypeOperation.SAISIE;
+    @Column(name = "est_obligatoire", nullable = false)
+    private Boolean estObligatoire = true;
+    @Column(nullable = false)
+    private Boolean active = true;
+    @Column(name = "delai_jours")
+    private Integer delaiJours;
+    @Column(name = "regle_escalade_id")
+    private UUID regleEscaladeId;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    public enum TypeOperation {
+        SAISIE, VALIDATION, INSTRUCTION, DECISION, DELIVRANCE, CLOTURE, NOTIFICATION, EXTERNE
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/procedure/ProcedureVersion.java
+package bf.gov.dgsi.demat.procedure;
+@Entity
+@Table(name = "procedure_versions", indexes = {
+    @Index(name = "idx_procedure_versions_procedure_id", columnList = "procedureId"),
+    @Index(name = "idx_procedure_versions_dates", columnList = "dateDebutValidite, dateFinValidite")
+}, uniqueConstraints = {
+    @UniqueConstraint(name = "uk_procedure_versions_procedure_numero", columnNames = {"procedure_id", "version_numero"})
+})
+public class ProcedureVersion {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "procedure_id", nullable = false)
+    private Procedure procedure;
+    @Column(name = "version_numero", nullable = false)
+    private Integer versionNumero;
+    @Column(nullable = false, length = 255)
+    private String libelle;
+    @Column(columnDefinition = "TEXT")
+    private String description;
+    @Column(name = "date_debut_validite", nullable = false)
+    private LocalDate dateDebutValidite;
+    @Column(name = "date_fin_validite")
+    private LocalDate dateFinValidite;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private StatutVersion statut = StatutVersion.BROUILLON;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/audit/Audit.java
+package bf.gov.dgsi.demat.audit;
+@Entity
+@org.hibernate.annotations.Immutable
+@Table(name = "audits", indexes = {
+    @Index(name = "idx_audits_entite", columnList = "entiteType, entiteId"),
+    @Index(name = "idx_audits_auteur", columnList = "auteurId"),
+    @Index(name = "idx_audits_date", columnList = "dateAction"),
+    @Index(name = "idx_audits_action", columnList = "action"),
+    @Index(name = "idx_audits_correlation", columnList = "correlationId"),
+    @Index(name = "idx_audits_session", columnList = "sessionId")
+})
+public class Audit {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @Column(name = "entite_type", nullable = false, length = 50)
+    private String entiteType;
+    @Column(name = "entite_id", nullable = false)
+    private UUID entiteId;
+    @Column(nullable = false, length = 30)
+    private String action;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "ancienne_valeur_json", columnDefinition = "JSONB")
+    private String ancienneValeurJson;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "nouvelle_valeur_json", columnDefinition = "JSONB")
+    private String nouvelleValeurJson;
+    @Column(name = "auteur_id", nullable = false, length = 100)
+    private String auteurId;
+    @Column(name = "auteur_nom", length = 255)
+    private String auteurNom;
+    @Column(name = "auteur_type", nullable = false, length = 20)
+    private String auteurType = "USAGER";
+    @Column(name = "ip_adresse", length = 45)
+    private String ipAdresse;
+    @Column(name = "user_agent", columnDefinition = "TEXT")
+    private String userAgent;
+    @Column(name = "session_id", length = 100)
+    private String sessionId;
+    @Column(name = "correlation_id", length = 100)
+    private String correlationId;
+    @Column(nullable = false)
+    private Boolean succes = true;
+    @Column(name = "message_erreur", columnDefinition = "TEXT")
+    private String messageErreur;
+    @Column(name = "date_action", nullable = false, updatable = false)
+    private Instant dateAction = Instant.now();
+    @PrePersist
+    protected void onCreate() {
+        dateAction = Instant.now();
+    // PAS de @PreUpdate - cette entité est immutable (INSERT ONLY)
+=== backend/src/main/java/bf/gov/dgsi/demat/organisation/Profil.java
+package bf.gov.dgsi.demat.organisation;
+/**
+ * Profil métier (SUPER_ADMIN, ADMIN_ORGANISATION, RESPONSABLE_PROCEDURE, INTERVENANT).
+ * Distinct des rôles Keycloak (ROLE_AGENT, ROLE_ADMIN, ROLE_CITOYEN).
+ */
+@Entity
+@Table(name = "profils")
+public class Profil {
+    public static final String SUPER_ADMIN = "SUPER_ADMIN";
+    public static final String ADMIN_ORGANISATION = "ADMIN_ORGANISATION";
+    public static final String RESPONSABLE_PROCEDURE = "RESPONSABLE_PROCEDURE";
+    public static final String INTERVENANT = "INTERVENANT";
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @Column(nullable = false, unique = true, length = 50)
+    private String code;
+    @Column(nullable = false, length = 255)
+    private String nom;
+    @Column(columnDefinition = "TEXT")
+    private String description;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/organisation/Organisation.java
+package bf.gov.dgsi.demat.organisation;
+@Entity
+@Table(name = "organisations", indexes = {
+    @Index(name = "idx_organisations_parent_id", columnList = "parentId")
+})
+public class Organisation {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @Column(nullable = false, length = 255)
+    private String nom;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_id")
+    private Organisation parent;
+    @Column(nullable = false)
+    private Boolean active = true;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+=== backend/src/main/java/bf/gov/dgsi/demat/acte/ActeDelivre.java
+package bf.gov.dgsi.demat.acte;
+@Entity
+@Table(name = "actes_delivres", indexes = {
+    @Index(name = "idx_actes_delivres_dossier_id", columnList = "dossierId"),
+    @Index(name = "idx_actes_delivres_reference", columnList = "reference"),
+    @Index(name = "idx_actes_delivres_type_acte", columnList = "typeActe"),
+    @Index(name = "idx_actes_delivres_date_delivrance", columnList = "dateDelivrance"),
+    @Index(name = "idx_actes_delivres_statut", columnList = "statut")
+})
+public class ActeDelivre {
+    @Id
+    @GeneratedValue
+    @Column(columnDefinition = "UUID DEFAULT gen_random_uuid()")
+    private UUID id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "dossier_id", nullable = false)
+    private Dossier dossier;
+    @Column(name = "type_acte", nullable = false, length = 50)
+    private String typeActe;
+    @Column(nullable = false, unique = true, length = 100)
+    private String reference;
+    @Column(nullable = false, length = 255)
+    private String libelle;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "contenu_json", columnDefinition = "JSONB")
+    private String contenuJson;
+    @Column(name = "fichier_nom", length = 255)
+    private String fichierNom;
+    @Column(name = "fichier_type", length = 100)
+    private String fichierType;
+    @Column(name = "fichier_taille")
+    private Long fichierTaille;
+    @Column(name = "fichier_donnees", columnDefinition = "BYTEA")
+    private byte[] fichierDonnees;
+    @Column(name = "date_delivrance", nullable = false)
+    private Instant dateDelivrance = Instant.now();
+    @Column(name = "date_expiration")
+    private Instant dateExpiration;
+    @Column(name = "agent_delivreur_id", length = 100)
+    private String agentDelivreurId;
+    @Column(name = "agent_delivreur_nom", length = 255)
+    private String agentDelivreurNom;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private StatutActe statut = StatutActe.VALIDE;
+    @Column(name = "motif_revocation", columnDefinition = "TEXT")
+    private String motifRevocation;
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation = Instant.now();
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification = Instant.now();
+    @Column(name = "cree_par", length = 100)
+    private String creePar;
+    @Column(name = "modifie_par", length = 100)
+    private String modifiePar;
+    public byte[] getFichierDonnees() { return fichierDonnees; }
+    @PrePersist
+    protected void onCreate() {
+        dateCreation = Instant.now();
+        dateModification = Instant.now();
+        dateDelivrance = Instant.now();
+    @PreUpdate
+    protected void onUpdate() {
+        dateModification = Instant.now();
+##### ENDPOINTS
+backend/src/main/java/bf/gov/dgsi/demat/controller/HistoriqueOperationController.java:17:@RequestMapping("/dossiers")
+backend/src/main/java/bf/gov/dgsi/demat/controller/HistoriqueOperationController.java:32:    @GetMapping("/{reference}/historique-operations")
+backend/src/main/java/bf/gov/dgsi/demat/controller/MeController.java:18:@RequestMapping("/moi")
+backend/src/main/java/bf/gov/dgsi/demat/controller/MeController.java:27:    @PostMapping("/synchroniser")
+backend/src/main/java/bf/gov/dgsi/demat/controller/MeController.java:33:    @GetMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationController.java:14:@RequestMapping("/notifications")
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationController.java:17:    @PostMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationController.java:23:    @GetMapping("/destinataire/{destinataireId}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationController.java:29:    @GetMapping("/{id}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationController.java:35:    @PutMapping("/{id}/lue")
+backend/src/main/java/bf/gov/dgsi/demat/controller/EscaladeController.java:13:@RequestMapping("/admin/escalades")
+backend/src/main/java/bf/gov/dgsi/demat/controller/EscaladeController.java:22:    @PostMapping("/declencher")
+backend/src/main/java/bf/gov/dgsi/demat/controller/EscaladeController.java:23:    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+backend/src/main/java/bf/gov/dgsi/demat/controller/CatalogueController.java:18:@RequestMapping("/catalogue")
+backend/src/main/java/bf/gov/dgsi/demat/controller/CatalogueController.java:28:    @GetMapping("/procedures")
+backend/src/main/java/bf/gov/dgsi/demat/controller/CatalogueController.java:37:    @GetMapping("/procedures/{code}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/CatalogueController.java:46:    @GetMapping("/procedures/{code}/versions")
+backend/src/main/java/bf/gov/dgsi/demat/controller/CatalogueController.java:52:    @GetMapping("/procedures/{code}/versions/{versionNumero}/operations")
+backend/src/main/java/bf/gov/dgsi/demat/controller/CatalogueController.java:60:    @GetMapping("/procedures/{code}/versions/{versionNumero}/champs")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminOrganisationController.java:20:@RequestMapping("/admin/organisations")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminOrganisationController.java:21:@PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminOrganisationController.java:30:    @GetMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminOrganisationController.java:35:    @GetMapping("/{id}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminOrganisationController.java:40:    @PostMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminOrganisationController.java:47:    @PutMapping("/{id}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminOrganisationController.java:54:    @PostMapping("/{id}/activer")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminOrganisationController.java:59:    @PostMapping("/{id}/desactiver")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ObservationController.java:22:@RequestMapping("/dossiers")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ObservationController.java:37:    @PostMapping("/{reference}/observations")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ObservationController.java:53:    @GetMapping("/{reference}/observations")
+backend/src/main/java/bf/gov/dgsi/demat/controller/DecisionController.java:16:@RequestMapping("/dossiers")
+backend/src/main/java/bf/gov/dgsi/demat/controller/DecisionController.java:27:    @PostMapping("/{reference}/decider")
+backend/src/main/java/bf/gov/dgsi/demat/controller/DossierController.java:29:@RequestMapping("/dossiers")
+backend/src/main/java/bf/gov/dgsi/demat/controller/DossierController.java:50:    @PostMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/DossierController.java:65:    @GetMapping("/{reference}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/DossierController.java:74:    @GetMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/DossierController.java:90:    @PostMapping("/transition")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ActeController.java:25:@RequestMapping("/actes")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ActeController.java:43:    @PostMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/ActeController.java:53:    @GetMapping("/dossier/{dossierId}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ActeController.java:58:    @GetMapping("/{reference}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ActeController.java:67:    @GetMapping(value = "/{reference}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+backend/src/main/java/bf/gov/dgsi/demat/controller/ActeController.java:77:    @PutMapping("/{id}/annuler")
+backend/src/main/java/bf/gov/dgsi/demat/controller/PriseEnChargeController.java:17:@RequestMapping("/dossiers")
+backend/src/main/java/bf/gov/dgsi/demat/controller/PriseEnChargeController.java:32:    @PostMapping("/{reference}/prendre-en-charge")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java:25:@RequestMapping("/admin/procedures/{code}/versions")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java:26:@PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java:35:    @GetMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java:40:    @GetMapping("/{numero}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java:46:    @PostMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java:55:    @PutMapping("/{numero}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java:63:    @PostMapping("/{numero}/activer")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java:70:    @PostMapping("/{numero}/desactiver")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AnnulationPubliqueController.java:17:@RequestMapping("/public/dossiers")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AnnulationPubliqueController.java:29:    @PostMapping("/{reference}/annuler")
+backend/src/main/java/bf/gov/dgsi/demat/controller/SuiviPublicController.java:15:@RequestMapping("/public/dossiers")
+backend/src/main/java/bf/gov/dgsi/demat/controller/SuiviPublicController.java:27:    @GetMapping("/{reference}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/VerificationController.java:32:    @GetMapping(value = "/verification/{reference}", produces = MediaType.TEXT_HTML_VALUE)
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:23:@RequestMapping("/admin/utilisateurs")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:24:@PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:36:    @GetMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:49:    @GetMapping("/{id}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:54:    @PutMapping("/{id}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:61:    @PostMapping("/{id}/activer")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:66:    @PostMapping("/{id}/desactiver")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:71:    @GetMapping("/{id}/affectations")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:76:    @PostMapping("/affectations")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminUtilisateurController.java:83:    @DeleteMapping("/affectations/{affectationId}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:35:@RequestMapping("/champ-valeurs")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:36:@PreAuthorize("isAuthenticated()")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:63:    @PostMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:73:    @PostMapping("/operation")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:83:    @PostMapping(value = "/fichier", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:96:    @GetMapping("/dossier/{dossierId}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:103:    @GetMapping("/dossier/{dossierId}/operation/{operationId}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:112:    @GetMapping("/operation/{operationId}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:120:    @PutMapping("/{id}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:164:    @GetMapping("/{id}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ChampValeurController.java:172:    @GetMapping("/{id}/fichier")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureController.java:21:@RequestMapping("/admin/procedures")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureController.java:22:@PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureController.java:33:    @GetMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureController.java:38:    @GetMapping("/{code}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureController.java:43:    @PostMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureController.java:50:    @PutMapping("/{code}")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureController.java:57:    @PostMapping("/{code}/activer")
+backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureController.java:63:    @PostMapping("/{code}/desactiver")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ReponseComplementController.java:13:@RequestMapping("/public/dossiers")
+backend/src/main/java/bf/gov/dgsi/demat/controller/ReponseComplementController.java:24:    @PostMapping("/{reference}/repondre-complement")
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationAdminController.java:19:@RequestMapping("/admin/notifications")
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationAdminController.java:20:@PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationAdminController.java:33:    @GetMapping
+backend/src/main/java/bf/gov/dgsi/demat/controller/NotificationAdminController.java:48:    @PostMapping("/envoyer")
+##### SERVICES
+backend/src/main/java/bf/gov/dgsi/demat/organisation/OrganisationService.java
+backend/src/main/java/bf/gov/dgsi/demat/security/ContexteUtilisateurService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/ActeDelivreService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/ActePdfService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/AnnulationPubliqueService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/AuditService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/CatalogueService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/ChampValeurService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/CircuitOperationService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/DecisionService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/DossierService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/EscaladeService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/HistoriqueService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/NotificationEmissionService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/NotificationEnvoiService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/ObservationService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/PriseEnChargeService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/ProcedureAdminService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/ProcedureVersionAdminService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/QrCodeService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/ReponseComplementService.java
+backend/src/main/java/bf/gov/dgsi/demat/service/SoumissionService.java
+backend/src/main/java/bf/gov/dgsi/demat/utilisateur/AffectationService.java
+backend/src/main/java/bf/gov/dgsi/demat/utilisateur/UtilisateurService.java
+##### SECURITY
+package bf.gov.dgsi.demat.security;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+public class SecurityConfig {
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+            .cors(Customizer.withDefaults())
+            .csrf(csrf -> csrf.disable())
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/health/**").permitAll()
+                .requestMatchers("/actuator/**").hasRole("ADMIN")
+                .requestMatchers("/catalogue/**").permitAll()
+                .requestMatchers("/verification/**").permitAll()
+                .requestMatchers("/public/**").permitAll()
+                .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()
+                .anyRequest().authenticated()
+            )
+            .oauth2ResourceServer(oauth2 -> oauth2
+                .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
+
+        return http.build();
+    }
+
+    @Bean
+    public JwtAuthenticationConverter jwtAuthenticationConverter() {
+        Converter<Jwt, Collection<GrantedAuthority>> roles = jwt -> {
+            List<GrantedAuthority> autorites = new ArrayList<>();
+            Map<String, Object> realm = jwt.getClaimAsMap("realm_access");
+            if (realm != null && realm.get("roles") instanceof Collection<?> liste) {
+                for (Object role : liste) {
+                    String nom = String.valueOf(role);
+                    if (nom.startsWith("ROLE_")) {
+                        autorites.add(new SimpleGrantedAuthority(nom));
+                    }
+                }
+            }
+            return autorites;
+        };
+        JwtAuthenticationConverter convertisseur = new JwtAuthenticationConverter();
+        convertisseur.setJwtGrantedAuthoritiesConverter(roles);
+        return convertisseur;
+    }
+
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration config = new CorsConfiguration();
+        String origins = System.getenv().getOrDefault("CORS_ORIGINS", "http://localhost:4200");
+        config.setAllowedOrigins(List.of(origins.split(",")));
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Correlation-Id"));
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", config);
+        return source;
+    }
+}
+##### FRONT routes
+import { Routes, CanActivateFn } from '@angular/router';
+import { createAuthGuard, AuthGuardData } from 'keycloak-angular';
+
+const authGuard: CanActivateFn = createAuthGuard<CanActivateFn>(
+  async (_, __, data: AuthGuardData) => data.authenticated
+);
+
+const roleGuard = (...roles: string[]): CanActivateFn =>
+  createAuthGuard<CanActivateFn>(async (_, __, data: AuthGuardData) =>
+    roles.some(r => data.grantedRoles.realmRoles.includes(r))
+  );
+
+export const routes: Routes = [
+  { path: 'suivi/:reference', loadComponent: () => import('./suivi/suivi-public.component').then(m => m.SuiviPublicComponent) },
+  {
+    path: '',
+    loadComponent: () => import('./layout/layout.component').then(m => m.LayoutComponent),
+    canActivate: [authGuard],
+    children: [
+      { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
+      { path: 'dashboard', loadComponent: () => import('./dashboard/dashboard.component').then(m => m.DashboardComponent) },
+      { path: 'catalogue', loadComponent: () => import('./catalogue/catalogue.component').then(m => m.CatalogueComponent) },
+      { path: 'catalogue/:code', loadComponent: () => import('./catalogue/procedure-detail.component').then(m => m.ProcedureDetailComponent) },
+      { path: 'dossiers', loadComponent: () => import('./dossiers/dossiers.component').then(m => m.DossiersComponent) },
+      { path: 'dossiers/nouveau', loadComponent: () => import('./dossiers/dossier-form.component').then(m => m.DossierFormComponent) },
+      { path: 'dossiers/:reference', loadComponent: () => import('./dossiers/dossier-detail.component').then(m => m.DossierDetailComponent) },
+      { path: 'agent/queue', canActivate: [roleGuard('ROLE_AGENT', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./dossiers/queue.component').then(m => m.QueueComponent) },
+      { path: 'agent/dossier/:reference', canActivate: [roleGuard('ROLE_AGENT', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./dossiers/dossier-detail.component').then(m => m.DossierDetailComponent) },
+      { path: 'admin/utilisateurs', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/utilisateurs-admin.component').then(m => m.UtilisateursAdminComponent) },
+      { path: 'admin/utilisateurs/:id', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/utilisateur-detail.component').then(m => m.UtilisateurDetailComponent) },
+      { path: 'admin/organisations', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/organisations-admin.component').then(m => m.OrganisationsAdminComponent) },
+      { path: 'admin/organisations/nouvelle', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/organisation-form.component').then(m => m.OrganisationFormComponent) },
+      { path: 'admin/organisations/:id/modifier', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/organisation-form.component').then(m => m.OrganisationFormComponent) },
+      { path: 'admin/procedures', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/procedures-admin.component').then(m => m.ProceduresAdminComponent) },
+      { path: 'admin/procedures/nouvelle', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/procedure-form.component').then(m => m.ProcedureFormComponent) },
+      { path: 'admin/procedures/:code/versions', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/versions-admin.component').then(m => m.VersionsAdminComponent) },
+      { path: 'admin/procedures/:code/versions/nouvelle', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/version-form.component').then(m => m.VersionFormComponent) },
+      { path: 'admin/procedures/:code/versions/:numero/modifier', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/version-form.component').then(m => m.VersionFormComponent) },
+      { path: 'admin/procedures/:code/modifier', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/procedure-form.component').then(m => m.ProcedureFormComponent) },
+      { path: 'admin/notifications', canActivate: [roleGuard('ROLE_ADMIN', 'ROLE_SUPER_ADMIN')], loadComponent: () => import('./admin/notifications-admin.component').then(m => m.NotificationsAdminComponent) },
+      { path: '**', redirectTo: 'dashboard' }
+    ]
+  },
+  { path: '**', redirectTo: 'dashboard' }
+];
+frontend/Demat_frontend/src/app/admin/notifications-admin.component.ts
+frontend/Demat_frontend/src/app/admin/organisation-form.component.ts
+frontend/Demat_frontend/src/app/admin/organisations-admin.component.ts
+frontend/Demat_frontend/src/app/admin/procedure-form.component.ts
+frontend/Demat_frontend/src/app/admin/procedures-admin.component.ts
+frontend/Demat_frontend/src/app/admin/utilisateur-detail.component.ts
+frontend/Demat_frontend/src/app/admin/utilisateurs-admin.component.ts
+frontend/Demat_frontend/src/app/admin/version-form.component.ts
+frontend/Demat_frontend/src/app/admin/versions-admin.component.ts
+frontend/Demat_frontend/src/app/catalogue/catalogue.component.ts
+frontend/Demat_frontend/src/app/catalogue/procedure-detail.component.ts
+frontend/Demat_frontend/src/app/dashboard/dashboard.component.ts
+frontend/Demat_frontend/src/app/dossiers/dossier-detail.component.ts
+frontend/Demat_frontend/src/app/dossiers/dossier-form.component.ts
+frontend/Demat_frontend/src/app/dossiers/dossiers.component.ts
+frontend/Demat_frontend/src/app/dossiers/queue.component.ts
+frontend/Demat_frontend/src/app/layout/layout.component.ts
+frontend/Demat_frontend/src/app/shared/etat-badge.component.ts
+frontend/Demat_frontend/src/app/suivi/suivi-public.component.ts
+##### VERSIONS (code existant)
+=== backend/src/main/java/bf/gov/dgsi/demat/controller/AdminProcedureVersionController.java
+package bf.gov.dgsi.demat.controller;
+
+import bf.gov.dgsi.demat.dto.ProcedureVersionAdminDto;
+import bf.gov.dgsi.demat.service.HistoriqueService.AuteurInfo;
+import bf.gov.dgsi.demat.service.ProcedureVersionAdminService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/** Administration des versions d'une procédure. Réservé aux rôles ADMIN et SUPER_ADMIN. */
+@RestController
+@RequestMapping("/admin/procedures/{code}/versions")
+@PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
+public class AdminProcedureVersionController {
+
+    private final ProcedureVersionAdminService service;
+
+    public AdminProcedureVersionController(ProcedureVersionAdminService service) {
+        this.service = service;
+    }
+
+    @GetMapping
+    public List<ProcedureVersionAdminDto.Vue> lister(@PathVariable String code) {
+        return service.lister(code);
+    }
+
+    @GetMapping("/{numero}")
+    public ProcedureVersionAdminDto.Vue consulter(@PathVariable String code, @PathVariable int numero) {
+        return service.consulter(code, numero);
+    }
+
+    /** Crée la version suivante par copie de la dernière ; elle naît inactive. */
+    @PostMapping
+    public ResponseEntity<ProcedureVersionAdminDto.Vue> creer(
+            @PathVariable String code,
+            @Valid @RequestBody ProcedureVersionAdminDto.Creation demande,
+            Authentication authentication, HttpServletRequest http) {
+        var creee = service.creer(code, demande, auteur(authentication, http));
+        return ResponseEntity.status(HttpStatus.CREATED).body(creee);
+    }
+
+    @PutMapping("/{numero}")
+    public ProcedureVersionAdminDto.Vue modifier(
+            @PathVariable String code, @PathVariable int numero,
+            @Valid @RequestBody ProcedureVersionAdminDto.Modification demande,
+            Authentication authentication, HttpServletRequest http) {
+        return service.modifier(code, numero, demande, auteur(authentication, http));
+    }
+
+    @PostMapping("/{numero}/activer")
+    public ProcedureVersionAdminDto.Vue activer(
+            @PathVariable String code, @PathVariable int numero,
+            Authentication authentication, HttpServletRequest http) {
+        return service.changerActivation(code, numero, true, auteur(authentication, http));
+    }
+
+    @PostMapping("/{numero}/desactiver")
+    public ProcedureVersionAdminDto.Vue desactiver(
+            @PathVariable String code, @PathVariable int numero,
+            Authentication authentication, HttpServletRequest http) {
+        return service.changerActivation(code, numero, false, auteur(authentication, http));
+    }
+
+    /** L'auteur vient toujours du jeton, jamais du corps de la requête. */
+    private static AuteurInfo auteur(Authentication authentication, HttpServletRequest http) {
+        String id = authentication.getName();
+        String nom = id;
+        if (authentication.getPrincipal() instanceof Jwt jwt) {
+            String utilisateur = jwt.getClaimAsString("preferred_username");
+            if (utilisateur != null && !utilisateur.isBlank()) {
+                nom = utilisateur;
+            }
+        }
+        return new AuteurInfo(id, nom, "ADMIN", http.getRemoteAddr(), http.getHeader("User-Agent"));
+    }
+}
+=== backend/src/main/java/bf/gov/dgsi/demat/service/ProcedureVersionAdminService.java
+package bf.gov.dgsi.demat.service;
+
+import bf.gov.dgsi.demat.dossier.repo.DossierVersionUsageRepository;
+import bf.gov.dgsi.demat.dto.ProcedureVersionAdminDto;
+import bf.gov.dgsi.demat.exception.ConflitException;
+import bf.gov.dgsi.demat.exception.RessourceIntrouvableException;
+import bf.gov.dgsi.demat.procedure.Champ;
+import bf.gov.dgsi.demat.procedure.Operation;
+import bf.gov.dgsi.demat.procedure.Procedure;
+import bf.gov.dgsi.demat.procedure.StatutVersion;
+import bf.gov.dgsi.demat.procedure.ProcedureVersion;
+import bf.gov.dgsi.demat.procedure.repo.ChampRepository;
+import bf.gov.dgsi.demat.procedure.repo.OperationRepository;
+import bf.gov.dgsi.demat.procedure.repo.ProcedureRepository;
+import bf.gov.dgsi.demat.procedure.repo.ProcedureVersionRepository;
+import bf.gov.dgsi.demat.service.HistoriqueService.AuteurInfo;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Administration des versions d'une procédure.
+ * Règles : une nouvelle version copie la précédente (opérations et champs) et naît inactive ;
+ * une version utilisée par au moins un dossier n'est plus modifiable ; une seule version
+ * active par procédure ; aucune suppression.
+ */
+@Service
+public class ProcedureVersionAdminService {
+
+    static final String ENTITE = "PROCEDURE_VERSION";
+
+    private final ProcedureRepository procedureRepository;
+    private final ProcedureVersionRepository versionRepository;
+    private final OperationRepository operationRepository;
+    private final ChampRepository champRepository;
+    private final DossierVersionUsageRepository usageRepository;
+    private final AuditService auditService;
+
+    public ProcedureVersionAdminService(ProcedureRepository procedureRepository,
+                                        ProcedureVersionRepository versionRepository,
+                                        OperationRepository operationRepository,
+                                        ChampRepository champRepository,
+                                        DossierVersionUsageRepository usageRepository,
+                                        AuditService auditService) {
+        this.procedureRepository = procedureRepository;
+        this.versionRepository = versionRepository;
+        this.operationRepository = operationRepository;
+        this.champRepository = champRepository;
+        this.usageRepository = usageRepository;
+        this.auditService = auditService;
+    }
+
+    // ------------------------------------------------------------------
+    // Lecture
+    // ------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<ProcedureVersionAdminDto.Vue> lister(String codeProcedure) {
+        Procedure p = trouverProcedure(codeProcedure);
+        List<ProcedureVersionAdminDto.Vue> vues = new ArrayList<>();
+        for (ProcedureVersion v : versionRepository.findByProcedureOrderByVersionNumero(p)) {
+            vues.add(vue(p, v, estUtilisee(v), compterOperations(v)));
+        }
+        return vues;
+    }
+
+    @Transactional(readOnly = true)
+    public ProcedureVersionAdminDto.Vue consulter(String codeProcedure, int numero) {
+        Procedure p = trouverProcedure(codeProcedure);
+        ProcedureVersion v = trouverVersion(p, numero);
+        return vue(p, v, estUtilisee(v), compterOperations(v));
+    }
+
+    // ------------------------------------------------------------------
+    // Écriture
+    // ------------------------------------------------------------------
+
+    /** Crée la version suivante en copiant la dernière version (opérations et champs inclus). */
+    @Transactional
+    @CacheEvict(cacheNames = {"procedures", "procedureVersions", "operationsByVersion", "champsByOperation"}, allEntries = true)
+    public ProcedureVersionAdminDto.Vue creer(String codeProcedure,
+                                              ProcedureVersionAdminDto.Creation demande,
+                                              AuteurInfo auteur) {
+        if (demande == null) {
+            throw new IllegalArgumentException("La demande est obligatoire.");
+        }
+        Procedure p = trouverProcedure(codeProcedure);
+        String libelle = exigerTexte(demande.libelle(), "Le libellé est obligatoire.");
+        LocalDate debut = demande.dateDebutValidite();
+        if (debut == null) {
+            throw new IllegalArgumentException("La date de début de validité est obligatoire.");
+        }
+        verifierDates(debut, demande.dateFinValidite());
+
+        List<ProcedureVersion> existantes = versionRepository.findByProcedureOrderByVersionNumero(p);
+        ProcedureVersion precedente = existantes.isEmpty() ? null : existantes.get(existantes.size() - 1);
+        int numero = precedente == null ? 1 : precedente.getVersionNumero() + 1;
+
+        ProcedureVersion v = new ProcedureVersion();
+        v.setProcedure(p);
+        v.setVersionNumero(numero);
+        v.setLibelle(libelle);
+        v.setDescription(nettoyer(demande.description()));
+        v.setDateDebutValidite(debut);
+        v.setDateFinValidite(demande.dateFinValidite());
+        v.setStatut(StatutVersion.BROUILLON);
+        v.setCreePar(nomAuteur(auteur));
+        v.setModifiePar(nomAuteur(auteur));
+        versionRepository.save(v);
+
+        int operationsCopiees = precedente == null ? 0 : copierContenu(precedente, v, nomAuteur(auteur));
+
+        auditService.enregistrerSucces(ENTITE, v.getId(), "CREATION", null,
+                AuditService.jsonObjet("procedure", p.getCode(),
+                        "numero", String.valueOf(numero),
+                        "libelle", libelle,
+                        "copieDeLaVersion", precedente == null ? null : String.valueOf(precedente.getVersionNumero()),
+                        "operationsCopiees", String.valueOf(operationsCopiees)),
+                auteur);
+        return vue(p, v, false, operationsCopiees);
+    }
+
+    /** Modifie une version qui n'est utilisée par aucun dossier. */
+    @Transactional
+    @CacheEvict(cacheNames = {"procedures", "procedureVersions", "operationsByVersion", "champsByOperation"}, allEntries = true)
+    public ProcedureVersionAdminDto.Vue modifier(String codeProcedure, int numero,
+                                                 ProcedureVersionAdminDto.Modification demande,
+                                                 AuteurInfo auteur) {
+        if (demande == null) {
+            throw new IllegalArgumentException("La demande est obligatoire.");
+        }
+        Procedure p = trouverProcedure(codeProcedure);
+        ProcedureVersion v = trouverVersion(p, numero);
+        if (v.getStatut() == StatutVersion.REMPLACEE) {
+            throw new ConflitException("La version " + numero + " est REMPLACEE : elle est figée et ne peut plus être modifiée.");
+        }
+        if (estUtilisee(v)) {
+            throw new ConflitException("La version " + numero + " est utilisée par au moins un dossier : "
+                    + "elle n'est plus modifiable. Créez une nouvelle version.");
+        }
+        String libelle = exigerTexte(demande.libelle(), "Le libellé est obligatoire.");
+        LocalDate debut = demande.dateDebutValidite();
+        if (debut == null) {
+            throw new IllegalArgumentException("La date de début de validité est obligatoire.");
+        }
+        verifierDates(debut, demande.dateFinValidite());
+
+        String ancien = AuditService.jsonObjet("libelle", v.getLibelle(),
+                "description", v.getDescription(),
+                "dateDebutValidite", texte(v.getDateDebutValidite()),
+                "dateFinValidite", texte(v.getDateFinValidite()));
+        v.setLibelle(libelle);
+        v.setDescription(nettoyer(demande.description()));
+        v.setDateDebutValidite(debut);
+        v.setDateFinValidite(demande.dateFinValidite());
+        v.setDateModification(Instant.now());
+        v.setModifiePar(nomAuteur(auteur));
+        versionRepository.save(v);
+
+        auditService.enregistrerSucces(ENTITE, v.getId(), "MODIFICATION", ancien,
+                AuditService.jsonObjet("libelle", v.getLibelle(),
+                        "description", v.getDescription(),
+                        "dateDebutValidite", texte(v.getDateDebutValidite()),
+                        "dateFinValidite", texte(v.getDateFinValidite())),
+                auteur);
+        return vue(p, v, false, compterOperations(v));
+    }
+
+    /**
+     * Active ou désactive une version. Activer une version désactive les autres versions
+     * de la même procédure. Autorisé même si la version est utilisée (son contenu ne change pas).
+     */
+    @Transactional
+    @CacheEvict(cacheNames = {"procedures", "procedureVersions", "operationsByVersion", "champsByOperation"}, allEntries = true)
+    public ProcedureVersionAdminDto.Vue changerActivation(String codeProcedure, int numero,
+                                                          boolean active, AuteurInfo auteur) {
+        Procedure p = trouverProcedure(codeProcedure);
+        ProcedureVersion v = trouverVersion(p, numero);
+        StatutVersion avant = v.getStatut();
+        StatutVersion cible = active ? StatutVersion.EN_VIGUEUR : StatutVersion.REMPLACEE;
+
+        if (avant == cible) {
+            return vue(p, v, estUtilisee(v), compterOperations(v)); // no-op
+        }
+        if (!active && avant != StatutVersion.EN_VIGUEUR) {
+            throw new IllegalStateException(
+                    "Seule une version EN_VIGUEUR peut être désactivée (statut actuel : " + avant + ").");
+        }
+
+        if (active) {
+            for (ProcedureVersion autre : versionRepository.findByProcedureOrderByVersionNumero(p)) {
+                if (!autre.getVersionNumero().equals(v.getVersionNumero())
+                        && autre.getStatut() == StatutVersion.EN_VIGUEUR) {
+                    autre.setStatut(StatutVersion.REMPLACEE);
+                    autre.setDateModification(Instant.now());
+                    autre.setModifiePar(nomAuteur(auteur));
+                    versionRepository.save(autre);
+                    auditService.enregistrerSucces(ENTITE, autre.getId(), "REMPLACEMENT",
+                            AuditService.jsonObjet("statut", StatutVersion.EN_VIGUEUR.name()),
+                            AuditService.jsonObjet("statut", StatutVersion.REMPLACEE.name(),
+                                    "raison", "Activation de la version " + v.getVersionNumero()),
+                            auteur);
+                }
+            }
+        }
+
+        v.setStatut(cible);
+        v.setDateModification(Instant.now());
+        v.setModifiePar(nomAuteur(auteur));
+        versionRepository.save(v);
+        auditService.enregistrerSucces(ENTITE, v.getId(), active ? "ACTIVATION" : "DESACTIVATION",
+                AuditService.jsonObjet("statut", avant.name()), AuditService.jsonObjet("statut", cible.name()), auteur);
+        return vue(p, v, estUtilisee(v), compterOperations(v));
+    }
+
+    // ------------------------------------------------------------------
+    // Copie
+    // ------------------------------------------------------------------
+
+    private int copierContenu(ProcedureVersion source, ProcedureVersion cible, String auteur) {
+        List<Operation> operations = operationRepository.findByProcedureVersionOrderByOrdre(source);
+        for (Operation o : operations) {
+            Operation copie = new Operation();
+            copie.setProcedureVersion(cible);
+            copie.setCode(o.getCode());
+            copie.setLibelle(o.getLibelle());
+            copie.setDescription(o.getDescription());
+            copie.setOrdre(o.getOrdre());
+            copie.setTypeOperation(o.getTypeOperation());
+            copie.setEstObligatoire(o.getEstObligatoire());
+            copie.setActive(o.getActive());
+            copie.setCreePar(auteur);
+            copie.setModifiePar(auteur);
+            operationRepository.save(copie);
+
+            for (Champ c : champRepository.findByOperationOrderByOrdre(o)) {
+                Champ cc = new Champ();
+                cc.setOperation(copie);
+                cc.setCode(c.getCode());
+                cc.setLibelle(c.getLibelle());
+                cc.setDescription(c.getDescription());
+                cc.setTypeChamp(c.getTypeChamp());
+                cc.setOptionsJson(c.getOptionsJson());
+                cc.setValidationRegex(c.getValidationRegex());
+                cc.setValidationMessage(c.getValidationMessage());
+                cc.setOrdre(c.getOrdre());
+                cc.setEstObligatoire(c.getEstObligatoire());
+                cc.setEstVisible(c.getEstVisible());
+                cc.setEstEnLigne(c.getEstEnLigne());
+                cc.setValeurDefaut(c.getValeurDefaut());
+                cc.setAideContextuelle(c.getAideContextuelle());
+                cc.setActive(c.getActive());
+                cc.setCreePar(auteur);
+                cc.setModifiePar(auteur);
+                champRepository.save(cc);
+            }
+        }
+        return operations.size();
+    }
+
+    // ------------------------------------------------------------------
+    // Utilitaires
+    // ------------------------------------------------------------------
+
+    private Procedure trouverProcedure(String code) {
+        String c = exigerTexte(code, "Le code de la procédure est obligatoire.").toUpperCase(Locale.ROOT);
+        Procedure p = procedureRepository.findByCode(c);
+        if (p == null) {
+            throw new RessourceIntrouvableException("Procédure '" + c + "' introuvable.");
+        }
+        return p;
+    }
+
+    private ProcedureVersion trouverVersion(Procedure p, int numero) {
+        ProcedureVersion v = versionRepository.findByProcedureAndVersionNumero(p, numero);
+        if (v == null) {
+            throw new RessourceIntrouvableException(
+                    "Version " + numero + " introuvable pour la procédure '" + p.getCode() + "'.");
+        }
+        return v;
+    }
+
+    private boolean estUtilisee(ProcedureVersion v) {
+        return v.getId() != null && usageRepository.existsByProcedureVersionId(v.getId());
+    }
+
+    private int compterOperations(ProcedureVersion v) {
+        return operationRepository.findByProcedureVersionOrderByOrdre(v).size();
+    }
+
+    private static ProcedureVersionAdminDto.Vue vue(Procedure p, ProcedureVersion v,
+                                                    boolean utilisee, int nombreOperations) {
+        return new ProcedureVersionAdminDto.Vue(v.getId(), p.getCode(), v.getVersionNumero(),
+                v.getLibelle(), v.getDescription(), v.getDateDebutValidite(), v.getDateFinValidite(),
+                v.getStatut(), utilisee, nombreOperations);
+    }
+
+    private static void verifierDates(LocalDate debut, LocalDate fin) {
+        if (fin != null && fin.isBefore(debut)) {
+            throw new IllegalArgumentException(
+                    "La date de fin de validité ne peut pas précéder la date de début.");
+        }
+    }
+
+    private static String exigerTexte(String valeur, String message) {
+        if (valeur == null || valeur.isBlank()) {
+            throw new IllegalArgumentException(message);
+        }
+        return valeur.trim();
+    }
+
+    private static String nettoyer(String valeur) {
+        return valeur == null || valeur.isBlank() ? null : valeur.trim();
+    }
+
+    private static String texte(Object valeur) {
+        return valeur == null ? null : valeur.toString();
+    }
+
+    private static String nomAuteur(AuteurInfo auteur) {
+        if (auteur == null) {
+            return null;
+        }
+        String nom = auteur.nom() != null ? auteur.nom() : auteur.id();
+        return nom != null && nom.length() > 100 ? nom.substring(0, 100) : nom;
+    }
+}
+##### package.json (extrait)
+    "@angular/core": "^22.3.0",

@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mvn test:*)",
+      "Bash(mvn spring-boot:run:*)",
+      "Bash(./mvnw test:*)",
+      "Bash(./mvnw spring-boot:run:*)",
+      "Bash(git status:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(psql:*)",
+      "Bash(sql:*)"
+    ],
+    "deny": ["Bash(git push:*)"]
+  }
+}

@@ -1,0 +1,82 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: demat
+      POSTGRES_USER: demat
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?definir DB_PASSWORD dans .env}
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demat -d demat"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: start-dev --import-realm --spi-realm-default-default-ssl-required=NONE
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?definir KC_ADMIN_PASSWORD dans .env}
+      KC_HOSTNAME: http://localhost:8081
+      KC_SPI_REALM_DEFAULT__DEFAULT__SSL__REQUIRED: "none"
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./keycloak/realm-demat.json:/opt/keycloak/data/import/realm-demat.json:ro
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/demat
+      DB_USER: demat
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_ISSUER_URI: http://localhost:8081/realms/demat
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/demat/protocol/openid-connect/certs
+      MAIL_HOST: mailhog
+      MAIL_PORT: 1025
+      DEMAT_NOTIFICATIONS_ENVOI_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+      mailhog:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./frontend/Demat_frontend
+      dockerfile: Dockerfile
+    ports:
+      - "4200:80"
+    depends_on:
+      - backend
+
+  keycloak-init:
+    image: quay.io/keycloak/keycloak:26.0
+    depends_on:
+      keycloak:
+        condition: service_started
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "sleep 20 &&
+       /opt/keycloak/bin/kcadm.sh config credentials --server http://keycloak:8080 --realm master --user admin --password ${KC_ADMIN_PASSWORD} &&
+       /opt/keycloak/bin/kcadm.sh update realms/master -s sslRequired=NONE"
+    restart: "no"
+
+volumes:
+  db-data:

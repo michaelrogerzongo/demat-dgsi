@@ -1,0 +1,142 @@
+{
+  "realm": "demat",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "ROLE_CITOYEN"
+      },
+      {
+        "name": "ROLE_AGENT"
+      },
+      {
+        "name": "ROLE_ADMIN"
+      },
+      {
+        "name": "ROLE_PROCEDURE_MANAGER"
+      },
+      {
+        "name": "ROLE_ADMIN_ORGANISATION"
+      },
+      {
+        "name": "ROLE_SUPER_ADMIN",
+        "description": "Super administrateur (cas complet - Idrissa Ouedraogo)",
+        "composite": false,
+        "clientRole": false
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "demat-frontend",
+      "enabled": true,
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "redirectUris": [
+        "http://localhost:4200/*"
+      ],
+      "webOrigins": [
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "citoyen",
+      "email": "citoyen@demat.local",
+      "firstName": "Fatimata",
+      "lastName": "Ilboudo",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Test1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_CITOYEN"
+      ]
+    },
+    {
+      "username": "agent",
+      "email": "agent@demat.local",
+      "firstName": "Awa",
+      "lastName": "Traoré",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Test1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_AGENT"
+      ]
+    },
+    {
+      "username": "admin",
+      "email": "admin@demat.local",
+      "firstName": "Mariam",
+      "lastName": "Kaboré",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Test1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_ADMIN",
+        "ROLE_AGENT"
+      ]
+    },
+    {
+      "username": "superadmin",
+      "email": "superadmin@demat.local",
+      "firstName": "Idrissa",
+      "lastName": "Ouedraogo",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Test1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_SUPER_ADMIN"
+      ]
+    },
+    {
+      "username": "manager",
+      "email": "manager@demat.local",
+      "firstName": "Salif",
+      "lastName": "Kabore",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Test1234!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ROLE_AGENT"
+      ]
+    }
+  ]
+}

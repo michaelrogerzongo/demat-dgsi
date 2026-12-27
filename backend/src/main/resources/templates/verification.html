@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Vérification d'acte — DGSI Burkina Faso</title>
+<style>
+* { box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; background: #f5f5f5; color: #1a1a1a; }
+.en-tete { background: #1a3a1a; color: white; padding: 20px; text-align: center; }
+.en-tete .minist { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.9; margin: 2px 0; }
+.en-tete .direction { font-size: 14px; font-weight: 600; margin-top: 6px; }
+.container { max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+.carte { background: white; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); overflow: hidden; }
+.carte-head { padding: 24px; text-align: center; }
+.statut { display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px; border-radius: 40px; font-weight: 600; font-size: 15px; }
+.statut.valide { background: #e6f4ea; color: #1a7f37; }
+.statut.revoque { background: #fce8e8; color: #b00020; }
+.statut.annule { background: #efefef; color: #555; }
+.icone { font-size: 20px; }
+.corps { padding: 0 24px 24px; }
+.titre { text-align: center; font-size: 13px; color: #666; text-transform: uppercase; letter-spacing: 1px; margin: 8px 0 24px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+td { padding: 10px 4px; border-bottom: 1px solid #eee; vertical-align: top; }
+td.label { width: 42%; font-weight: 600; color: #555; }
+.reference { font-family: monospace; color: #1a3a1a; font-weight: 600; }
+.mention { font-size: 12px; color: #888; margin-top: 24px; padding: 12px; background: #f9f9f9; border-radius: 6px; }
+.erreur { padding: 40px 24px; text-align: center; }
+.erreur h2 { color: #b00020; }
+.footer { text-align: center; padding: 16px; font-size: 11px; color: #999; }
+</style>
+</head>
+<body>
+
+<div class="en-tete">
+  <p class="minist">BURKINA FASO</p>
+  <p class="direction" th:if="${organisation != null}" th:text="${organisation}">Organisation</p>
+</div>
+
+<div class="container">
+  <div class="carte">
+    <div th:if="${introuvable}" class="erreur">
+      <div class="icone" style="font-size: 48px; color: #b00020;">⚠</div>
+      <h2>Acte introuvable</h2>
+      <p>Aucun acte n'a été délivré avec la référence <span class="reference" th:text="${reference}"></span>.</p>
+      <p class="mention">Si vous pensez qu'il s'agit d'une erreur, contactez la DGSI.</p>
+    </div>
+
+    <div th:unless="${introuvable}">
+      <div class="carte-head">
+        <div class="statut" th:classappend="${cssClass}">
+          <span class="icone" th:switch="${statut}">
+            <span th:case="'VALIDE'">✓</span>
+            <span th:case="'REVOQUE'">✗</span>
+            <span th:case="*">⊘</span>
+          </span>
+          <span th:text="${statutLabel}">Acte valide</span>
+        </div>
+      </div>
+
+      <div class="corps">
+        <div class="titre">Vérification d'un acte officiel</div>
+
+        <table>
+          <tr><td class="label">Référence</td><td class="reference" th:text="${reference}"></td></tr>
+          <tr><td class="label">Type d'acte</td><td th:text="${libelle}"></td></tr>
+          <tr><td class="label">Délivré le</td><td th:text="${dateDelivrance}"></td></tr>
+          <tr th:if="${beneficiaire != null}"><td class="label">Bénéficiaire</td><td th:text="${beneficiaire}"></td></tr>
+          <tr th:if="${referenceDossier != null}"><td class="label">Dossier</td><td class="reference" th:text="${referenceDossier}"></td></tr>
+          <tr th:if="${agentDelivreur != null}"><td class="label">Délivré par</td><td th:text="${agentDelivreur}"></td></tr>
+          <tr th:if="${motifRevocation != null}"><td class="label">Motif</td><td th:text="${motifRevocation}"></td></tr>
+        </table>
+
+        <div class="mention" th:if="${statut == 'VALIDE'}">Cet acte est en vigueur. Toute reproduction non autorisée est strictement interdite.</div>
+        <div class="mention" th:if="${statut == 'REVOQUE'}" style="background: #fce8e8; color: #b00020;">Cet acte a été révoqué par l'autorité compétente. Il ne peut plus être utilisé.</div>
+        <div class="mention" th:if="${statut == 'ANNULE'}" style="background: #efefef;">Cet acte a été annulé (erreur de délivrance). Un nouvel acte peut avoir été délivré.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">Vérification officielle · DGSI Burkina Faso · Ne partagez cette page qu'avec les personnes habilitées</div>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,208 @@
+import { Component, computed, ElementRef, inject, input, OnInit, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { AdminModeleDocumentService, ModeleDocument, telecharger } from '../core/services/admin-modele-document.service';
+import { AdminProcedureService, messageErreur, ModeleActe } from '../core/services/admin-procedure.service';
+
+/** Le document remis au citoyen à la fin de la procédure : un modèle Word choisi dans la liste, ou un texte simple. */
+@Component({
+  selector: 'app-modele-acte',
+  imports: [FormsModule, RouterLink],
+  template: `
+    @if (modele(); as m) {
+      <section class="card card-pad stack" style="margin-bottom:22px">
+        <div>
+          <h2>Document délivré</h2>
+          <p class="muted">Quand toutes les opérations sont validées, il est rempli avec les informations du citoyen, qui peut aussitôt le télécharger en PDF.</p>
+        </div>
+        <label class="row" style="gap:10px;align-items:center">
+          <input type="checkbox" [(ngModel)]="delivre" [disabled]="!modifiable()" />
+          <span>Cette procédure délivre un document</span>
+        </label>
+
+        @if (delivre()) {
+          @if (modeleActuel(); as nom) {
+            <div class="alert alert-info">Modèle utilisé par cette procédure : <strong>{{ nom }}</strong></div>
+          } @else if (!m.texte) {
+            <div class="alert alert-warning"><strong>Aucun modèle n'est choisi pour cette procédure.</strong> Choisissez-le dans la liste ci-dessous. Sinon, l'acte contiendra seulement un texte standard et, sans opération de type « Délivrance », le manager devra le délivrer lui-même.</div>
+          }
+          <div class="field">
+            <label for="acte-modele">Modèle de document</label>
+            <select id="acte-modele" class="input" [ngModel]="modeleId()" (ngModelChange)="choisir($event)" [disabled]="!modifiable() || envoi() || chargement()">
+              <option [ngValue]="null">{{ m.modeleId ? 'Ne plus utiliser de modèle Word' : 'Choisir un modèle Word…' }}</option>
+              @for (d of modeles(); track d.id) { <option [ngValue]="d.id">{{ d.nom }} ({{ d.organisationNom }})</option> }
+            </select>
+            <div class="row-wrap" style="margin-top:8px">
+              @if (modeleId(); as id) {
+                <button class="btn btn-secondary btn-sm" type="button" [disabled]="envoi()" (click)="apercu(id)">Télécharger l'aperçu PDF</button>
+              }
+              @if (modifiable() && organisationId()) {
+                <label class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0">
+                  {{ chargement() ? 'Vérification du modèle…' : 'Charger un modèle Word' }}
+                  <input type="file" class="fichier" accept=".docx" [disabled]="chargement()" (change)="charger($event)" />
+                </label>
+              }
+              <a class="btn btn-secondary btn-sm" routerLink="/admin/modeles-document">Tous les modèles</a>
+            </div>
+            @if (modifiable()) { <div class="hint">Le modèle choisi ou chargé est enregistré tout de suite.</div> }
+          </div>
+
+          <div class="field">
+            <label for="acte-titre">Titre du document</label>
+            <input id="acte-titre" class="input" maxlength="255" [(ngModel)]="titre" [placeholder]="m.titreDefaut" [disabled]="!modifiable()" />
+            @if (modeleId()) { <div class="hint">Affiché au citoyen et sur la page de vérification. Le contenu vient du modèle Word.</div> }
+          </div>
+
+          <details>
+            <summary style="cursor:pointer;font-weight:600">Codes à écrire dans le modèle Word</summary>
+            <p class="muted" style="margin:8px 0">Écrivez ces codes avec leurs accolades aux endroits à remplir. L'écriture {{ '$' + '{CODE}' }} des anciens modèles marche aussi.</p>
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Code à écrire</th><th>Remplacé par</th></tr></thead>
+                <tbody>
+                  @for (v of m.variables; track v.code) { <tr><td class="mono">{{ '{' + v.code + '}' }}</td><td>{{ v.libelle }}</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </details>
+
+          @if (!modeleId()) {
+            <div class="field">
+              <label for="acte-texte">Texte du document</label>
+              <textarea #zone id="acte-texte" class="input" rows="7" maxlength="5000" [(ngModel)]="texte" [placeholder]="m.texteDefaut" [disabled]="!modifiable()"></textarea>
+              <div class="hint">Laissé vide, le texte standard affiché en gris est utilisé.</div>
+            </div>
+            @if (modifiable()) {
+              <div>
+                <p class="muted" style="margin-bottom:8px">Cliquez pour insérer une information du dossier dans le texte :</p>
+                <div class="row-wrap">
+                  @for (v of m.variables; track v.code) {
+                    <button class="btn btn-secondary btn-sm" type="button" [title]="'{' + v.code + '}'" (click)="inserer(v.code)">{{ v.libelle }}</button>
+                  }
+                </div>
+              </div>
+            }
+          }
+        }
+
+        @if (erreur()) { <div class="alert alert-error" role="alert">{{ erreur() }}</div> }
+        @if (message()) { <div class="alert alert-info" role="status">{{ message() }}</div> }
+        @if (modifiable()) {
+          <div><button class="btn btn-primary" type="button" [disabled]="envoi() || chargement()" (click)="enregistrer()">Enregistrer le document</button></div>
+        }
+      </section>
+    } @else if (erreur()) {
+      <div class="alert alert-error" role="alert" style="margin-bottom:22px">{{ erreur() }}</div>
+    }
+  `
+})
+export class ModeleActeComponent implements OnInit {
+  private service = inject(AdminProcedureService);
+  private documents = inject(AdminModeleDocumentService);
+  private zone = viewChild<ElementRef<HTMLTextAreaElement>>('zone');
+
+  code = input.required<string>();
+  organisationId = input<string | null>(null);
+  modifiable = input(false);
+  modele = signal<ModeleActe | null>(null);
+  private ajoutes = signal<ModeleDocument[]>([]);
+  modeles = computed(() => [...(this.modele()?.modeles ?? []), ...this.ajoutes()]);
+  delivre = signal(true);
+  modeleId = signal<string | null>(null);
+  titre = signal('');
+  texte = signal('');
+  erreur = signal('');
+  message = signal('');
+  envoi = signal(false);
+  chargement = signal(false);
+
+  ngOnInit(): void {
+    this.service.modeleActe(this.code()).subscribe({
+      next: m => this.afficher(m),
+      error: e => this.erreur.set(messageErreur(e, 'Le document délivré n\'a pas pu être chargé.'))
+    });
+  }
+
+  private afficher(m: ModeleActe): void {
+    this.modele.set(m);
+    this.ajoutes.set([]);
+    this.delivre.set(m.delivre);
+    this.modeleId.set(m.modeleId);
+    this.titre.set(m.titre ?? '');
+    this.texte.set(m.texte ?? '');
+  }
+
+  /** Le modèle enregistré, et non celui qui est seulement sélectionné. */
+  modeleActuel = computed(() => this.modele()?.modeles.find(d => d.id === this.modele()?.modeleId)?.nom);
+
+  choisir(id: string | null): void {
+    this.modeleId.set(id);
+    this.enregistrer();
+  }
+
+  /** Ajoute le fichier à la liste de l'organisation et l'utilise pour cette procédure. */
+  charger(event: Event): void {
+    const champ = event.target as HTMLInputElement;
+    const fichier = champ.files?.[0];
+    champ.value = '';
+    const organisation = this.organisationId();
+    if (!fichier || !organisation) return;
+    this.message.set('');
+    this.erreur.set(this.documents.verifier(fichier));
+    if (this.erreur()) return;
+    this.chargement.set(true);
+    this.documents.ajouter(organisation, fichier).subscribe({
+      next: d => {
+        this.ajoutes.update(l => [...l, d]);
+        this.chargement.set(false);
+        this.choisir(d.id);
+      },
+      error: e => { this.chargement.set(false); this.erreur.set(messageErreur(e, 'Le modèle n\'a pas pu être chargé.')); }
+    });
+  }
+
+  apercu(id: string): void {
+    const nom = this.modeles().find(d => d.id === id)?.nom ?? 'modele';
+    this.envoi.set(true);
+    this.erreur.set('');
+    this.documents.apercu(id).subscribe({
+      next: b => { this.envoi.set(false); telecharger(b, `Apercu ${nom}.pdf`); },
+      error: () => { this.envoi.set(false); this.erreur.set('L\'aperçu n\'a pas pu être produit.'); }
+    });
+  }
+
+  /** Insère au curseur. Si le texte est vide, on part du texte standard. */
+  inserer(code: string): void {
+    const zone = this.zone()?.nativeElement;
+    const vide = !this.texte();
+    const base = vide ? `${this.modele()?.texteDefaut ?? ''} ` : this.texte();
+    const debut = vide || !zone ? base.length : zone.selectionStart;
+    const fin = vide || !zone ? base.length : zone.selectionEnd;
+    const ajout = `{${code}}`;
+    this.texte.set(base.slice(0, debut) + ajout + base.slice(fin));
+    setTimeout(() => {
+      zone?.focus();
+      zone?.setSelectionRange(debut + ajout.length, debut + ajout.length);
+    });
+  }
+
+  enregistrer(): void {
+    this.envoi.set(true);
+    this.erreur.set('');
+    this.message.set('');
+    this.service.enregistrerModeleActe(this.code(), {
+      titre: this.titre(), texte: this.texte(), delivre: this.delivre(), modeleId: this.modeleId()
+    }).subscribe({
+      next: m => {
+        this.afficher(m);
+        this.envoi.set(false);
+        const nom = this.modeleActuel();
+        this.message.set(!m.delivre ? 'Enregistré : cette procédure se termine sans document.'
+          : nom ? `Enregistré. Les prochains actes utiliseront le modèle « ${nom} ».`
+          : m.texte ? 'Enregistré. Les prochains actes utiliseront votre texte.'
+          : 'Enregistré, mais aucun modèle n\'est choisi.');
+      },
+      error: e => { this.envoi.set(false); this.modeleId.set(this.modele()?.modeleId ?? null); this.erreur.set(messageErreur(e, 'Le document n\'a pas pu être enregistré.')); }
+    });
+  }
+}
