@@ -15,12 +15,6 @@
         "name": "ROLE_ADMIN"
       },
       {
-        "name": "ROLE_PROCEDURE_MANAGER"
-      },
-      {
-        "name": "ROLE_ADMIN_ORGANISATION"
-      },
-      {
         "name": "ROLE_SUPER_ADMIN",
         "description": "Super administrateur (cas complet - Idrissa Ouedraogo)",
         "composite": false,
@@ -48,6 +42,7 @@
   ],
   "users": [
     {
+      "id": "9ffe1b87-d610-4b09-bf8c-eccec6a93615",
       "username": "citoyen",
       "email": "citoyen@demat.local",
       "firstName": "Fatimata",
@@ -66,6 +61,7 @@
       ]
     },
     {
+      "id": "46c54646-adc1-415e-ad88-cdd262b36c36",
       "username": "agent",
       "email": "agent@demat.local",
       "firstName": "Awa",
@@ -84,6 +80,7 @@
       ]
     },
     {
+      "id": "f88c0d46-98c6-4a3d-ac5c-ea49a9f91437",
       "username": "admin",
       "email": "admin@demat.local",
       "firstName": "Mariam",
@@ -103,6 +100,7 @@
       ]
     },
     {
+      "id": "0f58888c-5749-4d32-8416-b78eaf69e860",
       "username": "superadmin",
       "email": "superadmin@demat.local",
       "firstName": "Idrissa",
@@ -121,6 +119,7 @@
       ]
     },
     {
+      "id": "cc1b85c9-c400-4e07-8b4e-cddb6d777aeb",
       "username": "manager",
       "email": "manager@demat.local",
       "firstName": "Salif",

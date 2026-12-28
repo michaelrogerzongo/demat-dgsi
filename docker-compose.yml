@@ -15,18 +15,39 @@ services:
       timeout: 5s
       retries: 10
 
+  # Crée la base « keycloak » si elle n'existe pas encore, puis s'arrête.
+  keycloak-base:
+    image: postgres:18
+    environment:
+      PGPASSWORD: ${DB_PASSWORD}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - psql -h db -U demat -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'keycloak'" | grep -q 1 || createdb -h db -U demat keycloak
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
     command: start-dev --import-realm --spi-realm-default-default-ssl-required=NONE
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?definir KC_ADMIN_PASSWORD dans .env}
+      # Les comptes sont gardés dans PostgreSQL : ils survivent à la suppression du conteneur.
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: demat
+      KC_DB_PASSWORD: ${DB_PASSWORD}
       KC_HOSTNAME: http://localhost:8081
       KC_SPI_REALM_DEFAULT__DEFAULT__SSL__REQUIRED: "none"
     ports:
       - "8081:8080"
     volumes:
       - ./keycloak/realm-demat.json:/opt/keycloak/data/import/realm-demat.json:ro
+    depends_on:
+      keycloak-base:
+        condition: service_completed_successfully
 
   mailhog:
     image: mailhog/mailhog:latest

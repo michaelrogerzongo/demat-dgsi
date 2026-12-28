@@ -55,5 +55,6 @@ La base est presque vide : il faut donner les rôles une fois.
 ## Arrêter et relancer
 - `docker compose up -d` relance. Après une modification du code : `docker compose up -d --build`.
 - `docker compose stop` arrête tout et garde les données.
-- `docker compose down` supprime aussi les comptes ajoutés à la main dans Keycloak.
-- `docker compose down -v` efface aussi la base.
+- `docker compose down` supprime les conteneurs, mais garde les données et les comptes Keycloak.
+- `docker compose down -v` efface tout : la base de l'application et les comptes Keycloak ajoutés à la main.
+- Ne pas changer les `id` des comptes dans `keycloak/realm-demat.json` : l'application reconnaît chaque personne par cet identifiant.
