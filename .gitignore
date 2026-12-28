@@ -16,6 +16,9 @@ target/
 # OS specific
 .DS_Store
 
+# ignorer calude
+.claude
+
 # Keycloak (données locales)
 keycloak/*
 # Realm de test, necessaire au demarrage avec Docker
