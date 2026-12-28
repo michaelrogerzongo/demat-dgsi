@@ -41,8 +41,40 @@ La base est presque vide : il faut donner les rôles une fois.
 5. `admin` ou `manager` : dans « Modèles de documents », charger un modèle Word et le relier à la procédure. Des exemples sont dans `modeles-exemple`.
 6. `citoyen` : déposer une demande. Quand la dernière opération est validée, il télécharge son acte.
 
+## Projet déjà lancé avant le 28 décembre 2026 : à faire une seule fois
+Cette mise à jour supprime les utilisateurs en double et évite qu'ils reviennent.
+Pour une première installation, ne pas faire ces étapes : suivre seulement « Lancer ».
+
+**Attention :** l'étape 4 efface toute la base locale (dossiers, procédures, rôles) et les comptes Keycloak ajoutés à la main.
+Pour garder des données, s'arrêter à l'étape 3 et demander de l'aide à l'équipe.
+
+1. Ouvrir un terminal dans le dossier du projet et enregistrer son travail en cours (`git status`, puis `git commit`).
+2. Récupérer la mise à jour :
+   ```
+   git switch main
+   git pull
+   ```
+3. Si on travaille sur sa propre branche, y ajouter la mise à jour (remplacer `feature/mon-nom`) :
+   ```
+   git switch feature/mon-nom
+   git merge main
+   ```
+4. Effacer l'ancienne base, puis relancer :
+   ```
+   docker compose down -v
+   docker compose up -d --build
+   ```
+5. Attendre environ une minute, ouvrir http://localhost:4200 et refaire « Première utilisation » pour donner les rôles.
+6. Vérifier que chaque e-mail n'apparaît qu'une fois :
+   ```
+   docker exec demat-dgsi-db-1 psql -U demat -d demat -c "SELECT nom, email FROM utilisateurs ORDER BY email;"
+   ```
+   Si Docker répond « No such container », chercher le nom du conteneur `db` avec `docker compose ps`.
+
+Ensuite, ne plus utiliser `docker compose down -v`, sauf pour tout effacer volontairement.
+
 ## À savoir
-- « Awa Traoré » apparaît deux fois : une personne d'exemple existe déjà dans la base. En cas de doute, associer les deux à l'opération.
+- « Awa Traoré » (compte `agent`) est déjà dans la liste avant sa première connexion : c'est normal.
 - Le service `keycloak-init` peut s'arrêter avec « Connection refused » : ce n'est pas bloquant.
 - Administration de Keycloak : http://localhost:8081/admin, compte `admin`, avec le mot de passe `KC_ADMIN_PASSWORD` du fichier `.env`.
 - Pour un nouvel agent : créer son compte dans le realm `demat`, lui donner le rôle `ROLE_AGENT`, puis le faire se connecter une fois.
