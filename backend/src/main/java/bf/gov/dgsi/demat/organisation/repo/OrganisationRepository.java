@@ -12,4 +12,6 @@ public interface OrganisationRepository extends JpaRepository<Organisation, UUID
     List<Organisation> findByParentId(UUID parentId);
     List<Organisation> findByParentIsNull();
     boolean existsByNom(String nom);
+
+    long countByActiveTrue();
 }
