@@ -112,7 +112,7 @@ const CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
     </div>
   `,
   styles: [`
-    .check { display: flex; align-items: center; gap: 8px; font-size: .86rem; cursor: pointer; }
+    .check { display: flex; align-items: center; gap: 8px; font-size: .87rem; cursor: pointer; }
   `]
 })
 export class TypesOperationsAdminComponent implements OnInit {

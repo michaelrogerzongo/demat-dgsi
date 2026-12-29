@@ -247,7 +247,7 @@ const CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
       display: flex;
       align-items: center;
       gap: 8px;
-      font-size: .86rem;
+      font-size: .87rem;
       cursor: pointer;
     }
     .checkbox-list {
@@ -259,11 +259,11 @@ const CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
       padding: 4px 0;
     }
     .valeurs { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 12px 12px; margin: 0; min-width: 0; }
-    .valeurs legend { font-size: .85rem; font-weight: 550; padding: 0 4px; }
-    .valeurs .hint { font-size: .8rem; color: var(--muted); margin: 0 0 8px; }
+    .valeurs legend { font-size: .87rem; font-weight: 550; padding: 0 4px; }
+    .valeurs .hint { font-size: .87rem; color: var(--muted); margin: 0 0 8px; }
     .valeur { display: flex; gap: 6px; margin-bottom: 6px; }
     .valeur .input { flex: 1; min-width: 0; }
-    .plus summary { cursor: pointer; font-size: .86rem; color: var(--primary); font-weight: 550; }
+    .plus summary { cursor: pointer; font-size: .87rem; color: var(--primary); font-weight: 550; }
     .plus .stack { margin-top: 12px; }
     .validation-row {
       display: grid;

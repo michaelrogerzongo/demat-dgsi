@@ -76,7 +76,7 @@ interface NotificationDto {
                     <td><span class="badge" [class]="badgeType(n.typeNotification)">{{ labelType(n.typeNotification) }}</span></td>
                     <td>
                       <strong>{{ n.sujet }}</strong>
-                      <div class="faint" style="font-size:12px;margin-top:2px">{{ n.corps }}</div>
+                      <div class="faint" style="font-size: .87rem;margin-top:2px">{{ n.corps }}</div>
                     </td>
                     <td>{{ n.destinataireEmail ?? n.destinataireId }}</td>
                     <td>{{ n.priorite }}</td>

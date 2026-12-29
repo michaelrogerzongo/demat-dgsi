@@ -1,6 +1,6 @@
 import { Component, computed, inject, OnInit, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
+import { FormControl, FormGroup, FormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin, Observable, of, switchMap } from 'rxjs';
 import { AuthService } from '../core/services/auth.service';
@@ -17,8 +17,11 @@ import {
 } from '../core/models/dossier.model';
 import { ChampDto } from '../core/models/catalogue.model';
 import { parcoursDossier } from '../core/etat';
-import { CasesACocherComponent } from '../shared/cases-a-cocher.component';
+import { ChampsFormulaireComponent } from '../shared/champs-formulaire.component';
+import { aideUtile, lisible } from '../shared/disposition';
+import { TitreBlocComponent } from '../shared/titre-bloc.component';
 import { EtatBadgeComponent } from '../shared/etat-badge.component';
+import { grouperValeurs } from './groupes';
 import { CorrectionComplementComponent } from './correction-complement.component';
 
 interface ActionDossier {
@@ -45,7 +48,7 @@ const ACTIONS: ActionDossier[] = [
 
 @Component({
   selector: 'app-dossier-detail',
-  imports: [DatePipe, FormsModule, ReactiveFormsModule, RouterLink, EtatBadgeComponent, CasesACocherComponent, CorrectionComplementComponent],
+  imports: [DatePipe, FormsModule, RouterLink, EtatBadgeComponent, ChampsFormulaireComponent, CorrectionComplementComponent, TitreBlocComponent],
   template: `
     <div class="page">
       <a class="back" [routerLink]="auth.isAgent() && enAgent ? '/agent/queue' : '/dossiers'">
@@ -55,17 +58,18 @@ const ACTIONS: ActionDossier[] = [
       @if (indisponible()) {
         <div class="alert alert-error">Ce dossier ne peut pas être affiché. Vérifiez la référence ou réessayez dans un instant.</div>
       } @else if (dossier(); as d) {
-        <div class="page-head">
-          <div>
-            <h1>{{ libelleProcedure() || d.procedureCode || 'Dossier' }}</h1>
-            <p class="faint mono">
-              {{ d.reference }}@if (d.revision != null) { · rév. {{ d.revision }} }@if (operationCourante(); as op) { · {{ op.operationLibelle ?? op.operationCode }} }
-            </p>
+        <div class="card section entete">
+          <div class="identite">
+            <span class="embleme" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5" /></svg></span>
+            <div class="intitule">
+              <h1>{{ libelleProcedure() || d.procedureCode || 'Dossier' }}</h1>
+              <p class="faint mono">
+                {{ d.reference }}@if (d.revision != null && auth.isAgent()) { · rév. {{ d.revision }} }@if (operationCourante(); as op) { · {{ lisible(op.operationLibelle ?? op.operationCode ?? '') }} }
+              </p>
+            </div>
+            <app-etat [statut]="d.statut" />
           </div>
-          <app-etat [statut]="d.statut" />
-        </div>
-
-        <div class="card card-pad section">
+          <div class="suivi">
           <div class="track" aria-label="Avancement du dossier">
             @for (e of parcours(); track e.code) {
               <div class="track-step" [class.done]="e.fait" [class.current]="e.courant" [attr.aria-current]="e.courant ? 'step' : null">{{ e.libelle }}</div>
@@ -87,64 +91,19 @@ const ACTIONS: ActionDossier[] = [
           }
           @if (acteALaFin()) { <p class="muted" style="margin:16px 0 0">Quand la dernière opération sera validée, l'acte sera créé et remis au citoyen automatiquement.</p> }
           @if (d.statut === 'ANNULE') { <div class="alert alert-info" style="margin-top:16px">Cette demande a été retirée.</div> }
+          </div>
         </div>
 
         <div class="split">
           <div>
         @if (peutTraiter() && champsOperation().length > 0 && d.statut === 'EN_COURS') {
           <div class="card card-pad section">
-            <h2>Saisir l'opération{{ operationCourante()?.operationLibelle ? ' : ' + operationCourante()!.operationLibelle : '' }}</h2>
-            <p class="faint" style="margin:-8px 0 14px">Renseignez les champs de l'opération en cours avant de décider.</p>
+            <h2 appTitre="saisie">Saisir l'opération{{ operationCourante()?.operationLibelle ? ' : ' + lisible(operationCourante()!.operationLibelle!) : '' }}</h2>
+            <p class="faint" style="margin:-6px 0 14px">Renseignez les champs de l'opération en cours avant de décider.</p>
             @if (erreurOperation()) { <div class="alert alert-error">{{ erreurOperation() }}</div> }
             @if (succesOperation()) { <div class="alert alert-info">{{ succesOperation() }}</div> }
-            <div [formGroup]="operationGroup" class="stack">
-              @for (c of champsOperation(); track c.id) {
-                <div class="field">
-                  <label [for]="'op-' + c.code">
-                    {{ c.libelle }}
-                    @if (c.estObligatoire) { <span class="req" title="obligatoire"> *</span> }
-                  </label>
-
-                  @switch (c.typeChamp) {
-                    @case ('TEXTE') { <input [id]="'op-' + c.code" class="input" type="text" [formControlName]="c.code" /> }
-                    @case ('EMAIL') { <input [id]="'op-' + c.code" class="input" type="email" [formControlName]="c.code" /> }
-                    @case ('TELEPHONE') { <input [id]="'op-' + c.code" class="input" type="tel" [formControlName]="c.code" /> }
-                    @case ('DATE') { <input [id]="'op-' + c.code" class="input" type="date" [formControlName]="c.code" /> }
-                    @case ('NOMBRE') { <input [id]="'op-' + c.code" class="input" type="number" [formControlName]="c.code" /> }
-                    @case ('MONTANT') { <input [id]="'op-' + c.code" class="input" type="number" step="0.01" [formControlName]="c.code" /> }
-                    @case ('BOOLEAN') {
-                      <label class="row" style="gap:8px;align-items:center">
-                        <input [id]="'op-' + c.code" type="checkbox" [formControlName]="c.code" />
-                        <span>Cocher si applicable</span>
-                      </label>
-                    }
-                    @case ('CASES') {
-                      <app-cases-a-cocher [id]="'op-' + c.code" [options]="parseOptions(c.optionsJson)" [etiquette]="c.libelle" [formControlName]="c.code" />
-                    }
-                    @case ('LISTE') {
-                      <select [id]="'op-' + c.code" class="input" [formControlName]="c.code">
-                        <option value="">— Choisir —</option>
-                        @for (opt of parseOptions(c.optionsJson); track opt) {
-                          <option [value]="opt">{{ opt }}</option>
-                        }
-                      </select>
-                    }
-                    @default { <input [id]="'op-' + c.code" class="input" type="text" [formControlName]="c.code" /> }
-                  }
-
-                  @if (c.aideContextuelle) { <div class="hint">{{ c.aideContextuelle }}</div> }
-                  @if (estInvalideOperation(c.code)) {
-                    <div class="error">
-                      @if (operationGroup.get(c.code)?.errors?.['required']) { Ce champ est obligatoire. }
-                      @else if (operationGroup.get(c.code)?.errors?.['pattern']) {
-                        {{ c.validationMessage ?? 'Format invalide.' }}
-                      }
-                    </div>
-                  }
-                </div>
-              }
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" style="margin-top:12px"
+            <app-champs-formulaire [champs]="champsOperation()" [groupe]="operationGroup" prefixe="op-" />
+            <button type="button" class="btn btn-secondary btn-sm" style="margin-top:20px"
                     [disabled]="enregistrementEnCours()" (click)="enregistrerOperation()">
               @if (enregistrementEnCours()) { Enregistrement… } @else { Enregistrer }
             </button>
@@ -155,69 +114,63 @@ const ACTIONS: ActionDossier[] = [
           <app-correction-complement [champs]="champsSaisie()" [valeurs]="d.champValeurs ?? []" />
         }
 
-        @if (valeursAffichees().length > 0) {
+        @if (groupes().length > 0) {
           <div class="card card-pad section">
-            <h2>Informations saisies</h2>
-            <dl class="facts">
-              @for (v of valeursAffichees(); track v.id) {
-                <div>
-                  <dt>{{ v.champLibelle ?? v.champCode ?? '—' }}</dt>
-                  <dd>{{ formaterValeur(v) }}</dd>
-                </div>
-              }
-            </dl>
+            <h2 appTitre="liste">Informations saisies</h2>
+            @for (g of groupes(); track g.id) {
+              <section class="groupe">
+                @if (groupes().length > 1) { <h3>{{ g.titre }}</h3> }
+                <dl class="facts reponses">
+                  @for (v of g.valeurs; track v.id) {
+                    <div>
+                      <dt>{{ lisible(v.champLibelle ?? v.champCode ?? '—') }}</dt>
+                      <dd>{{ formaterValeur(v) }}</dd>
+                    </div>
+                  }
+                </dl>
+              </section>
+            }
           </div>
         }
 
         @if (champsFichier().length > 0) {
           <div class="card card-pad section">
-            <h2>{{ peutJoindre() ? 'Documents à fournir' : 'Documents' }}</h2>
+            <h2 appTitre="pieces">{{ peutJoindre() ? 'Documents à fournir' : 'Documents' }}</h2>
             @if (d.statut === 'REFUSE') { <p class="muted">Demande refusée : les fichiers ne peuvent plus être téléchargés.</p> }
             @if (erreurFichier()) { <div class="alert alert-error">{{ erreurFichier() }}</div> }
-            <div class="stack">
+            <ul class="documents">
               @for (c of champsFichier(); track c.id) {
-                <div class="field">
-                  <label>
-                    {{ c.libelle }}
-                    @if (c.estObligatoire) { <span class="req" title="obligatoire"> *</span> }
-                  </label>
-                  @if (c.aideContextuelle) { <div class="hint">{{ c.aideContextuelle }}</div> }
-
-                  @if (fichierPourChamp(c.code); as fv) {
-                    <div class="file-row">
-                      <span>{{ fv.fichierNom }} <span class="faint">({{ taille(fv.fichierTaille) }})</span></span>
-                      @if (d.statut !== 'REFUSE') {
-                        <button class="btn btn-secondary btn-sm" type="button" (click)="telechargerFichier(fv.id, fv.fichierNom ?? 'fichier')">
-                          Télécharger
-                        </button>
-                      }
-                      @if (peutJoindre()) {
-                        <label class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0">
-                          Remplacer
-                          <input type="file" class="fichier" (change)="onFichierSelectionne(c, $event)"
-                                 [disabled]="fichierEnCours() === c.code" />
-                        </label>
-                      }
-                    </div>
-                  } @else if (!peutJoindre()) {
-                    <span class="faint">Non fourni</span>
-                  } @else {
-                    <label class="btn btn-secondary btn-sm" style="cursor:pointer;align-self:flex-start">
-                      @if (fichierEnCours() === c.code) { Envoi… }
-                      @else { Choisir un fichier }
-                      <input type="file" class="fichier" (change)="onFichierSelectionne(c, $event)"
-                             [disabled]="fichierEnCours() === c.code" />
-                    </label>
-                  }
-                </div>
+                @let fv = fichierPourChamp(c.code);
+                <li>
+                  <svg [class.absent]="!fv" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6" /></svg>
+                  <div class="piece">
+                    <strong>{{ lisible(c.libelle) }}@if (c.estObligatoire) { <span class="req" title="obligatoire"> *</span> }</strong>
+                    @if (fv) { <div class="nom">{{ fv.fichierNom }} <span class="faint">({{ taille(fv.fichierTaille) }})</span></div> }
+                    @else if (!peutJoindre()) { <div class="faint">Non fourni</div> }
+                    @if (peutJoindre() && aideUtile(c); as aide) { <div class="faint">{{ aide }}</div> }
+                  </div>
+                  <div class="gestes">
+                    @if (fv && d.statut !== 'REFUSE') {
+                      <button class="btn btn-secondary btn-sm" type="button" [attr.aria-label]="'Télécharger : ' + c.libelle"
+                              (click)="telechargerFichier(fv.id, fv.fichierNom ?? 'fichier')">Télécharger</button>
+                    }
+                    @if (peutJoindre()) {
+                      <label class="btn btn-sm" [class]="fv ? 'btn-secondary' : 'btn-primary'">
+                        {{ fichierEnCours() === c.code ? 'Envoi…' : fv ? 'Remplacer' : 'Choisir un fichier' }}
+                        <input type="file" class="fichier" [attr.aria-label]="(fv ? 'Remplacer : ' : 'Choisir un fichier : ') + c.libelle"
+                               (change)="onFichierSelectionne(c, $event)" [disabled]="fichierEnCours() === c.code" />
+                      </label>
+                    }
+                  </div>
+                </li>
               }
-            </div>
+            </ul>
           </div>
         }
 
         @if (actes().length) {
           <div class="card card-pad section">
-            <h2>Actes délivrés</h2>
+            <h2 appTitre="acte">Actes délivrés</h2>
             <div class="stack">
               @for (a of actes(); track a.id) {
                 <div class="file-row">
@@ -250,57 +203,28 @@ const ACTIONS: ActionDossier[] = [
 
         @if (historique().length > 0) {
           <div class="card card-pad section">
-            <h2>Historique des opérations</h2>
-            <div class="table-wrap">
-              <table class="table">
-                <thead>
-                  <tr>
-                    <th>Opération</th>
-                    <th>Arrivée</th>
-                    <th>Échéance</th>
-                    <th>Agent</th>
-                    <th>Décision</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (h of historique(); track h.id) {
-                    <tr [style.background]="h.courante ? 'var(--primary-soft)' : null">
-                      <td>
-                        <strong>{{ h.operationLibelle ?? h.operationCode ?? '—' }}</strong>
-                        @if (h.courante) {
-                          <span class="badge badge-info" style="margin-left:6px">en cours</span>
-                        }
-                      </td>
-                      <td>{{ h.arrivee | date:'dd/MM/yyyy HH:mm' }}</td>
-                      <td>
-                        @if (h.echeance) {
-                          {{ h.echeance | date:'dd/MM/yyyy HH:mm' }}
-                        } @else {
-                          <span class="faint">—</span>
-                        }
-                      </td>
-                      <td>{{ h.prisEnChargeParNom ?? '—' }}</td>
-                      <td>
-                        @if (h.decision) {
-                          <span class="badge" [class]="badgeDecision(h.decision)">{{ labelDecision(h.decision) }}</span>
-                          @if (h.commentaire) {
-                            <div class="faint" style="font-size:12px;margin-top:4px">{{ h.commentaire }}</div>
-                          }
-                        } @else {
-                          <span class="faint">—</span>
-                        }
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
+            <h2 appTitre="horloge">Historique des opérations</h2>
+            <ol class="frise">
+              @for (h of historique(); track h.id) {
+                <li [class]="h.courante ? 'courante' : h.decision ? 'decision-' + h.decision : ''" [attr.aria-current]="h.courante ? 'step' : null">
+                  <div class="etape">
+                    <strong>{{ lisible(h.operationLibelle ?? h.operationCode ?? '—') }}</strong>
+                    @if (h.decision) { <span [class]="badgeDecision(h.decision)">{{ labelDecision(h.decision) }}</span> }
+                    @else if (h.courante) { <span class="badge badge-info">En cours</span> }
+                  </div>
+                  <div class="faint">
+                    {{ h.arrivee | date:'dd/MM/yyyy à HH:mm' }}@if (h.prisEnChargeParNom) { · {{ h.prisEnChargeParNom }} }@if (h.echeance) { · à traiter avant le {{ h.echeance | date:'dd/MM/yyyy à HH:mm' }} }
+                  </div>
+                  @if (h.commentaire) { <p class="mot">{{ h.commentaire }}</p> }
+                </li>
+              }
+            </ol>
           </div>
         }
 
         @if (auth.isAgent()) {
           <div class="card card-pad section">
-            <h2>Observations</h2>
+            <h2 appTitre="message">Observations</h2>
             @if (erreurObservation()) { <div class="alert alert-error">{{ erreurObservation() }}</div> }
             <div class="field">
               <label for="obs">Nouvelle observation</label>
@@ -318,7 +242,7 @@ const ACTIONS: ActionDossier[] = [
                   <li class="note">
                     <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px">
                       <strong>{{ o.auteurNom ?? o.auteurId }}</strong>
-                      <span class="faint" style="font-size:12px">{{ o.dateCreation | date:'dd/MM/yyyy HH:mm' }}</span>
+                      <span class="faint" style="font-size: .87rem">{{ o.dateCreation | date:'dd/MM/yyyy HH:mm' }}</span>
                     </div>
                     <p style="margin:0">{{ o.contenu }}</p>
                   </li>
@@ -334,7 +258,7 @@ const ACTIONS: ActionDossier[] = [
           <aside>
             @if (actions().length || explication()) {
               <div class="card card-pad stack section" [class.decision]="actions().length">
-                <h2>{{ proprietaire() ? 'Votre demande' : 'Votre décision' }}</h2>
+                <h2 appTitre="decision">{{ proprietaire() ? 'Votre demande' : 'Votre décision' }}</h2>
                 @if (explication()) { <p class="muted">{{ explication() }}</p> }
                 @if (erreur()) { <div class="alert alert-error" role="alert">{{ erreur() }}</div> }
                 @if (besoinMotif()) {
@@ -350,8 +274,9 @@ const ACTIONS: ActionDossier[] = [
               </div>
             }
             <div class="card card-pad">
-              <dl class="facts">
-                <div><dt>Demandeur</dt><dd>{{ d.usagerNom ?? '—' }}</dd></div>
+              <h2 appTitre="personne">Demandeur</h2>
+              <dl class="facts resume">
+                <div><dt>Nom</dt><dd>{{ d.usagerNom ?? '—' }}</dd></div>
                 <div><dt>E-mail</dt><dd>{{ d.usagerEmail ?? '—' }}</dd></div>
                 <div><dt>Déposé le</dt><dd>{{ d.dateDepot ? (d.dateDepot | date:'dd/MM/yyyy HH:mm') : 'Pas encore déposé' }}</dd></div>
                 <div><dt>Agent en charge</dt><dd>{{ operationCourante()?.prisEnChargeParNom ?? d.agentInstructeurNom ?? '—' }}</dd></div>
@@ -363,6 +288,51 @@ const ACTIONS: ActionDossier[] = [
         <div class="empty">Chargement du dossier…</div>
       }
     </div>
+  `,
+  styles: `
+    .entete { border-top: 4px solid var(--primary); box-shadow: 0 1px 2px rgba(0,38,0,.05), 0 10px 28px rgba(0,38,0,.07); }
+    .identite { display: flex; align-items: center; gap: 16px; padding: 18px 22px; background: var(--primary-soft); border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
+    .intitule { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .intitule p { margin-top: 4px; font-size: 1rem; color: var(--muted); }
+    .embleme { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: var(--r-md); background: var(--primary); color: #fff; }
+    .suivi { padding: 20px 22px; }
+
+    .groupe + .groupe { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .groupe h3 { margin-bottom: 10px; font-size: 1rem; color: var(--primary); }
+    .reponses { gap: 14px 24px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+    .reponses dd, .resume dd { font-weight: 600; white-space: pre-line; }
+    .resume { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .resume > div { padding: 9px 0; border-top: 1px solid var(--line); }
+    .resume > div:first-child { border-top: 0; padding-top: 0; }
+    .resume > div:last-child { padding-bottom: 0; }
+
+    .documents { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); }
+    .documents li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 11px 14px; }
+    .documents li + li { border-top: 1px solid var(--line); }
+    .documents svg { flex: none; color: var(--primary); }
+    .documents svg.absent { color: var(--faint); }
+    .piece { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+    .gestes { display: flex; flex-wrap: wrap; gap: 8px; }
+    .gestes label { cursor: pointer; }
+
+    .frise { list-style: none; margin: 0; padding: 0; }
+    .frise li { position: relative; padding: 0 0 20px 30px; }
+    .frise li:last-child { padding-bottom: 0; }
+    .frise li::before { content: ''; position: absolute; left: 3px; top: 5px; width: 14px; height: 14px; border-radius: 3px; background: var(--surface); border: 2px solid var(--line-strong); z-index: 1; }
+    .frise li:not(:last-child)::after { content: ''; position: absolute; left: 9px; top: 12px; bottom: -8px; width: 2px; background: var(--line); }
+    .frise .decision-VALIDE::before { background: var(--primary); border-color: var(--primary); }
+    .frise .courante::before, .frise .decision-COMPLEMENT_DEMANDE::before { background: var(--accent); border-color: var(--accent); }
+    .frise .decision-REFUSE::before { background: var(--danger); border-color: var(--danger); }
+    .etape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: 2px; }
+    .etape .badge { padding: 3px 9px; }
+    .mot { margin-top: 6px; padding: 7px 12px; background: var(--sunken); border-left: 3px solid var(--line-strong); border-radius: 0 var(--r-sm) var(--r-sm) 0; white-space: pre-line; overflow-wrap: anywhere; }
+
+    @media (max-width: 720px) {
+      .identite { flex-wrap: wrap; padding: 14px 16px; gap: 10px 12px; }
+      .embleme { display: none; }
+      .intitule { flex-basis: 100%; }
+      .suivi { padding: 16px 8px; }
+    }
   `
 })
 export class DossierDetailComponent implements OnInit {
@@ -393,6 +363,8 @@ export class DossierDetailComponent implements OnInit {
   erreurObservation = signal('');
   nouvelleObservation = '';
 
+  lisible = lisible;
+  protected aideUtile = aideUtile;
   champsOperation = signal<ChampDto[]>([]);
   operationGroup: FormGroup = new FormGroup({});
   enregistrementEnCours = signal(false);
@@ -427,6 +399,12 @@ export class DossierDetailComponent implements OnInit {
     if (!this.correctionOuverte()) return valeurs;
     const corriges = new Set(this.champsSaisie().map(c => c.id));
     return valeurs.filter(v => !corriges.has(v.champId));
+  });
+
+  /** Les fichiers ont leur propre bloc : ils ne sont pas répétés parmi les réponses. */
+  groupes = computed(() => {
+    const fichiers = new Set(this.champsFichier().map(c => c.id));
+    return grouperValeurs(this.valeursAffichees().filter(v => !fichiers.has(v.champId)), this.historique());
   });
 
   /** Ce que l'agent a écrit en demandant le dernier complément. */
@@ -648,11 +626,6 @@ export class DossierDetailComponent implements OnInit {
     } catch { return []; }
   }
 
-  estInvalideOperation(code: string): boolean {
-    const c = this.operationGroup.get(code);
-    return !!c && c.invalid && (c.touched || c.dirty);
-  }
-
   private chargerObservations(reference: string): void {
     this.service.listerObservations(reference).subscribe({
       next: list => this.observations.set(list ?? []),
@@ -714,6 +687,10 @@ export class DossierDetailComponent implements OnInit {
         return v.valeurNombre != null ? String(v.valeurNombre) : '—';
       case 'FICHIER':
         return v.fichierNom ?? '—';
+      case 'LISTE':
+        return lisible(v.valeurText ?? '—');
+      case 'CASES':
+        return this.parseOptions(v.valeurJson).map(lisible).join(', ') || v.valeurText || '—';
       default:
         return v.valeurText ?? '—';
     }

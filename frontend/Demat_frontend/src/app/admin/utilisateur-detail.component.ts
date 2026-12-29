@@ -35,7 +35,7 @@ const LIBELLES: Record<RoleOrganisation, string> = {
     .choix strong, .choix small { display: block; }
     .choix strong { font-weight: 600; }
     .deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
-    .choix small { color: var(--muted); font-size: .84rem; }
+    .choix small { color: var(--muted); font-size: .87rem; }
   `],
   template: `
     <div class="page">

@@ -136,7 +136,7 @@ interface Edition {
     </div>
   `,
   styles: [`
-    .check { display: flex; align-items: center; gap: 8px; font-size: .86rem; cursor: pointer; }
+    .check { display: flex; align-items: center; gap: 8px; font-size: .87rem; cursor: pointer; }
   `]
 })
 export class ReglesEscaladeAdminComponent implements OnInit {

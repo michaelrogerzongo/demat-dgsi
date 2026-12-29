@@ -8,8 +8,8 @@ import { balise, filtrerGroupes } from './collabora';
   styles: [`
     :host { display: block; }
     h2 { font-size: 1rem; }
-    h3 { font-size: .78rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 8px; }
-    .aide { font-size: .85rem; color: var(--muted); margin: 6px 0 12px; }
+    h3 { font-size: .87rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 8px; }
+    .aide { font-size: .87rem; color: var(--muted); margin: 6px 0 12px; }
     ul { list-style: none; margin: 0; padding: 0; }
     li + li { margin-top: 8px; }
     .variable { display: block; width: 100%; text-align: left; font: inherit; cursor: grab; padding: 10px 12px;
@@ -19,10 +19,10 @@ import { balise, filtrerGroupes } from './collabora';
     .variable:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     .variable:disabled { cursor: not-allowed; opacity: .55; }
     .variable strong { display: block; font-size: .88rem; font-weight: 600; color: var(--ink); }
-    .variable code { display: block; margin-top: 3px; font-size: .78rem; color: var(--primary); }
+    .variable code { display: block; margin-top: 3px; font-size: .87rem; color: var(--primary); }
     .analyse { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 18px; }
-    .analyse li { font-size: .85rem; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-    .analyse code { font-size: .8rem; }
+    .analyse li { font-size: .87rem; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+    .analyse code { font-size: .87rem; }
     .inconnue code, .inconnue span { color: var(--danger); }
   `],
   template: `

@@ -26,8 +26,8 @@ const ICONES = {
     .orange { background: var(--amber-soft); color: var(--amber); }
     .rouge { background: var(--danger-soft); color: var(--danger); }
     .gris { background: #e9efe9; color: #46564a; }
-    .value { display: block; font-size: 1.9rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; color: var(--ink); }
-    .label { display: block; color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+    .value { display: block; font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; color: var(--ink); }
+    .label { display: block; color: var(--muted); font-size: 0.92rem; margin-top: 4px; }
   `
 })
 export class ChiffreComponent {

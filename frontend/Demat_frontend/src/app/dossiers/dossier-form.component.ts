@@ -1,17 +1,21 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../core/services/auth.service';
 import { CatalogueService } from '../core/services/catalogue.service';
 import { DossierService } from '../core/services/dossier.service';
-import { CasesACocherComponent } from '../shared/cases-a-cocher.component';
+import { ProfilService } from '../core/services/profil.service';
+import { ChampsFormulaireComponent } from '../shared/champs-formulaire.component';
+import { aideUtile, lisible } from '../shared/disposition';
+import { TitreBlocComponent } from '../shared/titre-bloc.component';
+import { lireOptions } from './correction';
 import { ChampDto, ProcedureDto } from '../core/models/catalogue.model';
 
 @Component({
   selector: 'app-dossier-form',
-  imports: [ReactiveFormsModule, RouterLink, CasesACocherComponent],
+  imports: [ReactiveFormsModule, RouterLink, ChampsFormulaireComponent, TitreBlocComponent],
   template: `
-    <div class="page page-narrow">
+    <div class="page page-formulaire">
       <a class="back" routerLink="/dossiers">← Mes dossiers</a>
       <div class="page-head">
         <div>
@@ -20,93 +24,75 @@ import { ChampDto, ProcedureDto } from '../core/models/catalogue.model';
         </div>
       </div>
 
-      <form class="card card-pad stack" [formGroup]="form" (ngSubmit)="verifier()" novalidate>
-        @if (erreur()) { <div class="alert alert-error" role="alert">{{ erreur() }}</div> }
-
-        <div class="field">
-          <label for="procedure">Démarche</label>
-          <select id="procedure" class="input" formControlName="procedure">
-            <option value="">Choisissez une démarche</option>
-            @for (p of procedures(); track p.id) {
-              <option [value]="p.code">{{ p.libelle }}</option>
-            }
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="nom">Nom complet</label>
-          <input id="nom" class="input" formControlName="nom" autocomplete="name" />
-        </div>
-
-        <div class="field">
-          <label for="email">Adresse e-mail</label>
-          <input id="email" class="input" type="email" formControlName="email" autocomplete="email" />
-          <div class="hint">Vous recevrez un message à chaque changement d'état.</div>
-        </div>
-
-        @if (chargementChamps()) {
-          <div class="empty">Chargement du formulaire…</div>
-        } @else if (champs().length > 0) {
-          <div class="panel">
-            <h2 style="margin-bottom:14px">Informations à renseigner</h2>
-            <div [formGroup]="champsGroup" class="stack">
-              @for (c of champs(); track c.id) {
-                <div class="field">
-                  <label [for]="'champ-' + c.code">
-                    {{ c.libelle }}
-                    @if (c.estObligatoire) { <span class="req" title="obligatoire"> *</span> }
-                  </label>
-
-                  @switch (c.typeChamp) {
-                    @case ('TEXTE') { <input [id]="'champ-' + c.code" class="input" type="text" [formControlName]="c.code" /> }
-                    @case ('EMAIL') { <input [id]="'champ-' + c.code" class="input" type="email" [formControlName]="c.code" /> }
-                    @case ('TELEPHONE') { <input [id]="'champ-' + c.code" class="input" type="tel" [formControlName]="c.code" /> }
-                    @case ('DATE') { <input [id]="'champ-' + c.code" class="input" type="date" [formControlName]="c.code" /> }
-                    @case ('NOMBRE') { <input [id]="'champ-' + c.code" class="input" type="number" [formControlName]="c.code" /> }
-                    @case ('MONTANT') { <input [id]="'champ-' + c.code" class="input" type="number" step="0.01" [formControlName]="c.code" /> }
-                    @case ('BOOLEAN') {
-                      <label class="row" style="gap:8px;align-items:center">
-                        <input [id]="'champ-' + c.code" type="checkbox" [formControlName]="c.code" />
-                        <span>Cocher si applicable</span>
-                      </label>
-                    }
-                    @case ('CASES') {
-                      <app-cases-a-cocher [id]="'champ-' + c.code" [options]="parseOptions(c.optionsJson)" [etiquette]="c.libelle" [formControlName]="c.code" />
-                    }
-                    @case ('LISTE') {
-                      <select [id]="'champ-' + c.code" class="input" [formControlName]="c.code">
-                        <option value="">— Choisir —</option>
-                        @for (opt of parseOptions(c.optionsJson); track opt) {
-                          <option [value]="opt">{{ opt }}</option>
-                        }
-                      </select>
-                    }
-                    @case ('FICHIER') {
-                      <div class="alert alert-info" style="margin:0">
-                        Ce champ sera à ajouter après la création du dossier.
-                      </div>
-                    }
-                    @default { <input [id]="'champ-' + c.code" class="input" type="text" [formControlName]="c.code" /> }
-                  }
-
-                  @if (c.aideContextuelle) { <div class="hint">{{ c.aideContextuelle }}</div> }
-                  @if (estInvalide(c.code)) {
-                    <div class="error">
-                      @if (champsGroup.get(c.code)?.errors?.['required']) { Ce champ est obligatoire. }
-                      @else if (champsGroup.get(c.code)?.errors?.['pattern']) {
-                        {{ c.validationMessage ?? 'Format invalide.' }}
-                      }
-                    </div>
-                  }
-                </div>
+      <form class="card" [formGroup]="form" (ngSubmit)="verifier()" novalidate>
+        <section class="bloc choix">
+          @if (erreur()) { <div class="alert alert-error section" role="alert">{{ erreur() }}</div> }
+          <div class="demarche">
+          <span class="embleme" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5" /></svg></span>
+          <div class="field">
+            <label for="procedure">Démarche<span class="req" title="obligatoire"> *</span></label>
+            <select id="procedure" class="input" formControlName="procedure">
+              <option value="">Choisissez une démarche</option>
+              @for (p of procedures(); track p.id) {
+                <option [value]="p.code">{{ p.libelle }}</option>
               }
+            </select>
+            @if (form.controls.procedure.touched && form.controls.procedure.invalid) { <div class="error">Choisissez une démarche.</div> }
+            @if (choisie()?.organisationNom; as organisation) { <div class="hint">Délivrée par : <strong>{{ organisation }}</strong></div> }
+          </div>
+          </div>
+        </section>
+
+        <section class="bloc">
+          <h2 appTitre="personne" [fini]="avancement().coordonnees">Vos coordonnées</h2>
+          <div class="paire">
+            <div class="field">
+              <label for="nom">Nom complet<span class="req" title="obligatoire"> *</span></label>
+              <input id="nom" class="input" formControlName="nom" autocomplete="name" />
+              @if (form.controls.nom.touched && form.controls.nom.invalid) { <div class="error">Ce champ est obligatoire.</div> }
+            </div>
+            <div class="field">
+              <label for="email">Adresse e-mail<span class="req" title="obligatoire"> *</span></label>
+              <input id="email" class="input" type="email" formControlName="email" autocomplete="email" />
+              <div class="hint">Vous recevrez un message à chaque changement d'état.</div>
+              @if (form.controls.email.touched && form.controls.email.invalid) { <div class="error">Indiquez une adresse e-mail valide.</div> }
             </div>
           </div>
+        </section>
+
+        @if (chargementChamps()) {
+          <section class="bloc empty">Chargement du formulaire…</section>
+        } @else {
+          @if (saisies().length) {
+            <section class="bloc">
+              <h2 appTitre="saisie" [fini]="avancement().informations">Informations à renseigner</h2>
+              <app-champs-formulaire [champs]="saisies()" [groupe]="champsGroup" />
+            </section>
+          }
+          @if (pieces().length) {
+            <section class="bloc">
+              <h2 appTitre="pieces">Pièces à préparer</h2>
+              <p class="muted">Vous les ajouterez à l'étape suivante, sur la page de votre dossier.</p>
+              <ul class="pieces">
+                @for (c of pieces(); track c.id) {
+                  <li>
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6" /></svg>
+                    <div><strong>{{ lisible(c.libelle) }}</strong>@if (aide(c); as a) { <div class="faint">{{ a }}</div> }</div>
+                    <span class="badge" [class]="c.estObligatoire ? 'badge badge-warning' : 'badge badge-neutral'">{{ c.estObligatoire ? 'Obligatoire' : 'Facultatif' }}</span>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
         }
 
-        <div class="row" style="justify-content:flex-end">
+        <div class="pied">
+          <div class="avancement">
+            <span><strong>{{ avancement().remplis }} sur {{ avancement().total }}</strong> champs obligatoires <span class="req">*</span> remplis</span>
+            <span class="jauge" aria-hidden="true"><i [style.width.%]="100 * avancement().remplis / avancement().total"></i></span>
+          </div>
           <a class="btn btn-secondary" routerLink="/dossiers">Annuler</a>
-          <button class="btn btn-primary" type="submit" [disabled]="envoi()">
+          <button class="btn btn-primary" type="submit" [disabled]="envoi() || chargementChamps()">
             {{ envoi() ? 'Vérification…' : 'Vérifier et créer' }}
           </button>
         </div>
@@ -139,16 +125,44 @@ import { ChampDto, ProcedureDto } from '../core/models/catalogue.model';
     </div>
   `,
   styles: [`
+    .page-formulaire { max-width: 900px; }
+    .bloc { padding: 20px 28px 22px; }
+    .bloc + .bloc { border-top: 1px solid var(--line); }
+    form.card { border-top: 4px solid var(--primary); box-shadow: 0 1px 2px rgba(0,38,0,.05), 0 10px 28px rgba(0,38,0,.07); }
+    .choix { background: var(--primary-soft); border-radius: 6px 6px 0 0; }
+    .demarche { display: flex; align-items: flex-start; gap: 16px; }
+    .demarche .field { flex: 1; min-width: 0; }
+    .embleme { display: grid; place-items: center; flex: none; width: 52px; height: 52px; margin-top: 3px; border-radius: var(--r-md); background: var(--primary); color: #fff; }
+    .bloc h2 + .muted { margin: -6px 0 12px; }
+    .paire { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px 20px; }
+    .pieces { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); }
+    .pieces li { display: flex; align-items: center; gap: 14px; padding: 9px 14px; }
+    .pieces li + li { border-top: 1px solid var(--line); }
+    .pieces li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .pieces svg { flex: none; color: var(--primary); }
+    .pied { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding: 14px 28px; border-top: 1px solid var(--line); background: var(--sunken); border-radius: 0 0 var(--r-md) var(--r-md); position: sticky; bottom: 0; z-index: 1; }
+    .avancement { margin-right: auto; display: grid; gap: 6px; font-size: .87rem; color: var(--muted); }
+    .avancement strong { color: var(--ink); }
+    .jauge { display: block; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+    .jauge i { display: block; height: 100%; border-radius: 3px; background: var(--primary); transition: width 200ms ease; }
+    @media (max-width: 720px) {
+      .bloc { padding: 16px 16px 18px; }
+      .embleme { display: none; }
+      /* Avec le clavier ouvert, un pied fixe cacherait le champ en cours. */
+      .pied { padding: 14px 16px; position: static; }
+      .avancement { flex-basis: 100%; }
+      .pied .btn-primary { flex: 1; }
+    }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(0,38,0,.6); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
-    .modal { background: var(--surface); border-radius: var(--r-md); max-width: 520px; width: 100%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+    .modal { background: var(--surface); border-radius: var(--r-md); max-width: 680px; width: 100%; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
     .modal-head { padding: 20px 24px 12px; border-bottom: 1px solid var(--line); }
     .modal-head h2 { margin: 0 0 4px; }
-    .modal-head p { margin: 0; font-size: .9rem; }
+    .modal-head p { margin: 0; font-size: .95rem; }
     .modal-body { padding: 16px 24px; overflow-y: auto; flex: 1; }
     .recap-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); gap: 12px; }
     .recap-row:last-child { border-bottom: none; }
     .recap-label { color: var(--muted); font-weight: 500; }
-    .recap-value { text-align: right; word-break: break-word; }
+    .recap-value { text-align: right; word-break: break-word; white-space: pre-line; }
     .modal-foot { padding: 12px 24px 20px; display: flex; justify-content: flex-end; gap: 10px; }
   `]
 })
@@ -159,9 +173,17 @@ export class DossierFormComponent implements OnInit {
   private dossiers = inject(DossierService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
+  private profil = inject(ProfilService);
+  private page = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  protected lisible = lisible;
+  protected aide = aideUtile;
 
   procedures = signal<ProcedureDto[]>([]);
   champs = signal<ChampDto[]>([]);
+  /** Les fichiers se joignent après la création du dossier : ils sont annoncés à part. */
+  saisies = computed(() => this.champs().filter(c => c.typeChamp !== 'FICHIER'));
+  pieces = computed(() => this.champs().filter(c => c.typeChamp === 'FICHIER'));
   chargementChamps = signal(false);
   envoi = signal(false);
   erreur = signal('');
@@ -170,6 +192,25 @@ export class DossierFormComponent implements OnInit {
 
   champsGroup = new FormGroup({});
 
+  protected choisie = computed(() => { this.saisie(); return this.procedures().find(p => p.code === this.form.controls.procedure.value); });
+
+  /** Change à chaque saisie : les formulaires réactifs ne sont pas des signaux. */
+  private saisie = signal(0);
+  protected avancement = computed(() => {
+    this.saisie();
+    const { procedure, nom, email } = this.form.controls;
+    // Une case oui / non a toujours une réponse : elle n'est pas comptée.
+    const requis = this.saisies().filter(c => c.estObligatoire && c.typeChamp !== 'BOOLEAN').map(c => this.champsGroup.get(c.code));
+    const coordonnees = [nom, email].filter(c => c.valid).length;
+    const informations = requis.filter(c => c?.valid).length;
+    return {
+      remplis: (procedure.valid ? 1 : 0) + coordonnees + informations,
+      total: 3 + requis.length,
+      coordonnees: coordonnees === 2,
+      informations: requis.length > 0 && informations === requis.length && this.champsGroup.valid
+    };
+  });
+
   form = this.fb.nonNullable.group({
     procedure: ['', Validators.required],
     nom: ['', Validators.required],
@@ -177,12 +218,19 @@ export class DossierFormComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.form.valueChanges.subscribe(() => this.saisie.update(n => n + 1));
     const u = this.auth.user();
     const initialProcedure = this.route.snapshot.queryParamMap.get('procedure') ?? '';
     this.form.patchValue({
       nom: this.auth.displayName(),
       email: u?.email ?? '',
       procedure: initialProcedure
+    });
+
+    // Le vrai nom de la personne remplace l'identifiant de connexion, sauf si elle a déjà écrit.
+    this.profil.charger().subscribe(() => {
+      const nom = this.profil.moi()?.nom;
+      if (nom && this.form.controls.nom.pristine) this.form.controls.nom.setValue(nom);
     });
 
     this.form.controls.procedure.valueChanges.subscribe(code => {
@@ -196,19 +244,6 @@ export class DossierFormComponent implements OnInit {
       next: data => this.procedures.set((data ?? []).filter(p => p.active)),
       error: () => this.erreur.set('Le catalogue n\'a pas pu être chargé.')
     });
-  }
-
-  parseOptions(json: string | null): string[] {
-    if (!json) return [];
-    try {
-      const parsed = JSON.parse(json);
-      return Array.isArray(parsed) ? parsed.map(String) : [];
-    } catch { return []; }
-  }
-
-  estInvalide(code: string): boolean {
-    const c = this.champsGroup.get(code);
-    return !!c && c.invalid && (c.touched || c.dirty);
   }
 
   private chargerChamps(procedureCode: string): void {
@@ -254,10 +289,14 @@ export class DossierFormComponent implements OnInit {
         try { validators.push(Validators.pattern(new RegExp(c.validationRegex))); } catch { /* ignore */ }
       }
       const initial: string | boolean | string[] = c.typeChamp === 'BOOLEAN' ? false
-        : c.typeChamp === 'CASES' ? [] : (c.valeurDefaut ?? '');
+        : c.typeChamp === 'CASES' ? []
+        // L'adresse du compte est proposée au lieu d'être redemandée
+        : c.valeurDefaut || (c.typeChamp === 'EMAIL' ? this.auth.user()?.email ?? '' : '');
       group[c.code] = new FormControl(initial, validators);
     }
     this.champsGroup = new FormGroup(group);
+    this.champsGroup.valueChanges.subscribe(() => this.saisie.update(n => n + 1));
+    this.saisie.update(n => n + 1);
   }
 
   private collecterValeurs(): Record<string, string> {
@@ -277,6 +316,7 @@ export class DossierFormComponent implements OnInit {
     if (this.form.invalid || this.champsGroup.invalid) {
       this.form.markAllAsTouched();
       this.champsGroup.markAllAsTouched();
+      setTimeout(() => this.page.nativeElement.querySelector<HTMLElement>('.input.ng-invalid, app-cases-a-cocher.ng-invalid input')?.focus());
       return;
     }
     const valeurs = this.collecterValeurs();
@@ -285,8 +325,10 @@ export class DossierFormComponent implements OnInit {
       if (c.typeChamp === 'FICHIER') continue;
       recap.push({
         code: c.code,
-        libelle: c.libelle,
-        valeur: c.typeChamp === 'CASES' ? this.parseOptions(valeurs[c.code] ?? null).join(', ')
+        libelle: lisible(c.libelle),
+        valeur: c.typeChamp === 'CASES' ? lireOptions(valeurs[c.code] ?? null).map(lisible).join(', ')
+          : c.typeChamp === 'LISTE' ? lisible(valeurs[c.code] ?? '')
+          : c.typeChamp === 'DATE' ? (valeurs[c.code] ?? '').split('-').reverse().join('/')
           : c.typeChamp === 'BOOLEAN' ? (valeurs[c.code] === 'true' ? 'Oui' : 'Non') : (valeurs[c.code] ?? '')
       });
     }

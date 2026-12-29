@@ -16,7 +16,7 @@ import { AdminProcedureService, messageErreur, ModeleActe } from '../../core/ser
     .choix label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); cursor: pointer; font-weight: 400; }
     .choix label:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
     .choix strong { display: block; font-weight: 600; }
-    .choix span span { font-size: .82rem; color: var(--muted); }
+    .choix span span { font-size: .87rem; color: var(--muted); }
   `],
   template: `
     <div class="panel stack">

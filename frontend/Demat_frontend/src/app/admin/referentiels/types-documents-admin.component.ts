@@ -49,7 +49,7 @@ interface Edition {
                 </span>
               }
               @if (formats().length === 0) {
-                <span class="faint" style="font-size:.82rem">Aucun format — ajoutez-en un ci-dessous.</span>
+                <span class="faint" style="font-size: .87rem">Aucun format — ajoutez-en un ci-dessous.</span>
               }
             </div>
             <div class="row" style="gap:6px">

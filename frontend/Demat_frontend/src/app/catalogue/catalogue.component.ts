@@ -1,11 +1,11 @@
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { CatalogueService } from '../core/services/catalogue.service';
 import { ProcedureDto } from '../core/models/catalogue.model';
+import { DemarcheCarteComponent } from '../shared/demarche-carte.component';
 
 @Component({
   selector: 'app-catalogue',
-  imports: [RouterLink],
+  imports: [DemarcheCarteComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -13,7 +13,7 @@ import { ProcedureDto } from '../core/models/catalogue.model';
           <h1>Démarches</h1>
           <p>Choisissez la démarche que vous souhaitez effectuer.</p>
         </div>
-        <div class="field" style="min-width:260px">
+        <div class="field" style="flex:0 1 320px">
           <label for="q" class="sr" style="position:absolute;left:-9999px">Rechercher une démarche</label>
           <input id="q" class="input" type="search" placeholder="Rechercher une démarche"
                  [value]="recherche()" (input)="recherche.set($any($event.target).value)" />
@@ -29,17 +29,12 @@ import { ProcedureDto } from '../core/models/catalogue.model';
           <button class="btn btn-secondary" type="button" (click)="charger()">Réessayer</button>
         </div>
       } @else {
-        <div class="tiles">
-          @for (p of filtrees(); track p.id) {
-            <article class="card tile">
-              <h2>{{ p.libelle }}</h2>
-              <p>{{ p.description }}</p>
-              <div class="tile-foot">
-                <a [routerLink]="['/catalogue', p.code]">Pièces et étapes</a>
-                <a class="btn btn-primary btn-sm" routerLink="/dossiers/nouveau" [queryParams]="{ procedure: p.code }">Commencer</a>
-              </div>
-            </article>
-          }
+        <div class="spread" style="margin-bottom:12px">
+          <h2>Démarches disponibles</h2>
+          <span class="faint" role="status">{{ compte() }}</span>
+        </div>
+        <div class="tiles tiles-large">
+          @for (p of filtrees(); track p.id) { <app-demarche-carte [p]="p" /> }
         </div>
         @if (!filtrees().length) {
           <div class="card empty">
@@ -63,6 +58,11 @@ export class CatalogueComponent implements OnInit {
     const q = this.recherche().trim().toLowerCase();
     return this.procedures().filter(p =>
       p.active && (!q || `${p.libelle} ${p.code} ${p.description ?? ''}`.toLowerCase().includes(q)));
+  });
+
+  compte = computed(() => {
+    const n = this.filtrees().length;
+    return n === 0 ? '' : n === 1 ? '1 démarche' : `${n} démarches`;
   });
 
   ngOnInit(): void {

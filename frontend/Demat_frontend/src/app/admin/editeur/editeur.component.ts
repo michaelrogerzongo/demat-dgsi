@@ -158,7 +158,7 @@ import {
       align-items: start;
     }
     .operations { container: operations / inline-size; --colonnes-operations: 24px minmax(0, 1fr) 110px 62px 56px 50px 88px; overflow: hidden; }
-    .colonnes { display: grid; grid-template-columns: var(--colonnes-operations); gap: 12px; padding: 10px 18px; background: var(--sunken); border-block: 1px solid var(--line); color: var(--muted); font-size: .8rem; font-weight: 600; }
+    .colonnes { display: grid; grid-template-columns: var(--colonnes-operations); gap: 12px; padding: 10px 18px; background: var(--sunken); border-block: 1px solid var(--line); color: var(--muted); font-size: .87rem; font-weight: 600; }
     @container operations (max-width: 620px) {
       .colonnes, .circuit-liste { --colonnes-operations: 24px minmax(0, 1fr) 62px 88px; }
       .large { display: none; }

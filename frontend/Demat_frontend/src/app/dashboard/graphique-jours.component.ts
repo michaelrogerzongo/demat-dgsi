@@ -42,12 +42,12 @@ import { Jour, hautDeLAxe } from '../core/models/tableau-de-bord.model';
     .total strong { font-size: 1.5rem; color: var(--ink); margin-right: 4px; }
     .zone { position: relative; height: 150px; margin-left: 30px; }
     .grille { position: absolute; left: 0; right: 0; height: 1px; background: var(--line); }
-    .grille span { position: absolute; right: 100%; margin-right: 8px; transform: translateY(-50%); font-size: 0.75rem; color: var(--faint); font-variant-numeric: tabular-nums; }
+    .grille span { position: absolute; right: 100%; margin-right: 8px; transform: translateY(-50%); font-size: .87rem; color: var(--faint); font-variant-numeric: tabular-nums; }
     .colonnes { position: absolute; inset: 0; display: flex; }
     .case { flex: 1; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; }
     .case i { width: 100%; max-width: 24px; background: var(--primary); border-radius: 4px 4px 0 0; }
     .case.vise { background: var(--primary-soft); }
-    .bulle { position: absolute; bottom: calc(100% + 4px); transform: translateX(-50%); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 6px 10px; font-size: 0.8rem; line-height: 1.4; color: var(--muted); white-space: nowrap; pointer-events: none; z-index: 2; }
+    .bulle { position: absolute; bottom: calc(100% + 4px); transform: translateX(-50%); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 6px 10px; font-size: .87rem; line-height: 1.4; color: var(--muted); white-space: nowrap; pointer-events: none; z-index: 2; }
     .bulle strong { color: var(--ink); }
     .dates { display: flex; justify-content: space-between; margin: 8px 0 0 30px; }
     details { margin-top: 14px; font-size: 0.88rem; }

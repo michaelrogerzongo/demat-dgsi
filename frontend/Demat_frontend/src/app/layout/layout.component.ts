@@ -28,33 +28,33 @@ const REFERENTIELS: Lien[] = [
   imports: [RouterOutlet, RouterLink, RouterLinkActive],
   styles: [`
     :host { display: block; min-height: 100vh; }
-    .shell.pro { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
+    .shell.pro { display: grid; grid-template-columns: 272px minmax(0, 1fr); min-height: 100vh; }
     .bar { background: var(--barre); color: #fff; display: flex; }
     .pro .bar { flex-direction: column; position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 18px 12px 14px; }
-    .public .bar { align-items: center; gap: 24px; padding: 10px max(28px, calc((100vw - 1104px) / 2)); }
+    .public .bar { align-items: center; gap: 24px; padding: 10px max(28px, calc((100vw - 1224px) / 2)); }
     .brand { display: flex; align-items: center; gap: 12px; color: #fff; padding: 0 6px; }
     .brand:hover { text-decoration: none; }
     /* Le fichier du logo a de larges marges : on l'agrandit dans un cadre rond. */
     .logo { width: 46px; height: 46px; border-radius: 50%; background: #fff; overflow: hidden; flex: none; }
     .logo img { display: block; width: 100%; height: 100%; transform: scale(2.2); }
     .brand strong { display: block; font-weight: 700; line-height: 1.2; white-space: nowrap; }
-    .brand span { font-size: .76rem; color: var(--sur-barre); white-space: nowrap; }
+    .brand span { font-size: .87rem; color: var(--sur-barre); white-space: nowrap; }
     nav { display: flex; gap: 2px; flex: 1; }
     .pro nav { flex-direction: column; padding: 14px 0; }
-    .groupe { font-size: .78rem; font-weight: 600; color: var(--sur-barre); padding: 18px 10px 6px; }
-    nav a { display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: var(--r-sm); color: #fff; font-size: .92rem; font-weight: 500; }
+    .groupe { font-size: .87rem; font-weight: 700; color: var(--sur-barre); padding: 18px 10px 6px; }
+    nav a { display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: var(--r-sm); color: #fff; font-size: .95rem; font-weight: 600; }
     nav a:hover { text-decoration: none; background: rgba(255,255,255,.07); color: #fff; }
-    nav a.active { background: rgba(255,255,255,.18); color: #fff; font-weight: 600; }
+    nav a.active { background: rgba(255,255,255,.18); color: #fff; font-weight: 750; }
     nav svg { width: 17px; height: 17px; flex: none; }
     .public nav svg { display: none; }
     .public nav a { padding: 10px 14px; }
-    .compte { margin-left: auto; background: var(--accent); color: #2b1600; font-size: .76rem; font-weight: 700; padding: 1px 7px; border-radius: 4px; }
+    .compte { margin-left: auto; background: var(--accent); color: #2b1600; font-size: .87rem; font-weight: 700; padding: 1px 7px; border-radius: 4px; }
     .me { display: flex; align-items: center; gap: 12px; }
     .pro .me { border-top: 1px solid rgba(255,255,255,.14); padding: 14px 6px 0; align-items: flex-start; }
     .me .who { min-width: 0; flex: 1; }
     .me strong { display: block; color: #fff; font-size: .9rem; font-weight: 600; }
-    .me span { display: block; font-size: .78rem; color: var(--sur-barre); line-height: 1.4; }
-    .bar button { font: inherit; font-size: .82rem; font-weight: 500; color: #fff; background: none; border: 1px solid rgba(255,255,255,.35); border-radius: var(--r-sm); padding: 7px 11px; cursor: pointer; white-space: nowrap; }
+    .me span { display: block; font-size: .87rem; color: var(--sur-barre); line-height: 1.4; }
+    .bar button { font: inherit; font-size: .88rem; font-weight: 600; min-height: 40px; color: #fff; background: none; border: 1px solid rgba(255,255,255,.35); border-radius: var(--r-sm); padding: 7px 11px; cursor: pointer; white-space: nowrap; }
     .bar button:hover { background: rgba(255,255,255,.1); }
     .bar :focus-visible { outline-color: #fff; }
     .menu { display: none; }
@@ -120,7 +120,7 @@ export class LayoutComponent {
   /** Les menus du rapport Deliacte, chapitre 2.1 : un par rôle, réunis si la personne en a plusieurs. */
   groupes = computed<Groupe[]>(() => {
     if (!this.auth.isAgent()) {
-      return [{ titre: '', liens: [{ ...TABLEAU, libelle: 'Accueil' }, MES_DOSSIERS, { ...CATALOGUE }] }];
+      return [{ titre: '', liens: [{ ...TABLEAU, libelle: 'Accueil' }, MES_DOSSIERS, { ...CATALOGUE, libelle: 'Démarches' }] }];
     }
     const superAdmin = this.auth.isSuperAdmin();
     const admin = this.profil.adminOrganisation();
