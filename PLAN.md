@@ -148,3 +148,4 @@ Validation pour commencer ? ✅
 - [x] Listes déroulantes : filtre de recherche automatique dans toute l'application
 - [x] Page d'un dossier : réponses rangées par opération, documents en liste, historique en frise
 - [x] Mes dossiers : icônes d'état, étape en toutes lettres, actions attendues mises en avant et recherche
+- [x] Notifications : accents corrigés (V29 pour les anciennes), page au même design, filtre « Non lues »

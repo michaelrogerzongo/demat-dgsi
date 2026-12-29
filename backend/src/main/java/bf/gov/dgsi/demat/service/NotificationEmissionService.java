@@ -12,6 +12,8 @@ import bf.gov.dgsi.demat.notification.repo.NotificationRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Service
@@ -21,6 +23,9 @@ public class NotificationEmissionService {
     private static final String TYPE = "STATUT_DOSSIER";
     private static final String CANAL = "EMAIL";
     private static final String STATUT_INITIAL = "EN_ATTENTE";
+
+    private static final DateTimeFormatter FORMAT_ECHEANCE =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm").withZone(ZoneOffset.UTC);
 
     private final NotificationRepository repository;
 
@@ -94,7 +99,7 @@ public class NotificationEmissionService {
         }
 
         Operation op = ligne.getOperation();
-        String codeOp = op == null ? "(operation)" : op.getCode();
+        String codeOp = op == null ? "(opération)" : op.getCode();
         String libelleOp = op == null ? "" : op.getLibelle();
 
         Notification n = new Notification();
@@ -104,11 +109,11 @@ public class NotificationEmissionService {
         n.setCanal("EMAIL");
         n.setSujet("Retard sur le dossier " + dossier.getReference());
         n.setCorps(String.format(
-                "Le dossier %s est en retard sur l'operation %s%s. Echeance depassee depuis le %s.",
+                "Le dossier %s est en retard sur l'opération %s%s. Échéance dépassée depuis le %s.",
                 dossier.getReference(),
                 codeOp,
                 libelleOp.isEmpty() ? "" : " (" + libelleOp + ")",
-                ligne.getEcheance() == null ? "?" : ligne.getEcheance().toString()));
+                ligne.getEcheance() == null ? "?" : FORMAT_ECHEANCE.format(ligne.getEcheance())));
         int priorite = 1;
         String actionCode = null;
         String destType = null;

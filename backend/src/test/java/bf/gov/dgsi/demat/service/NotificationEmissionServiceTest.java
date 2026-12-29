@@ -118,6 +118,18 @@ class NotificationEmissionServiceTest {
     }
 
     @Test
+    void messageDeRetardEcritEnFrancaisAvecUneDateLisible() {
+        Dossier d = dossierWithResponsable(null);
+        HistoriqueOperation h = ligne(d, "agent-1");
+        h.setEcheance(Instant.parse("2026-12-28T09:05:00Z"));
+
+        Notification n = service.notifierEscalade(d, h, null);
+
+        assertEquals("Le dossier " + d.getReference() + " est en retard sur l'opération VERIF (Vérification). "
+                + "Échéance dépassée depuis le 28/12/2026 à 09:05.", n.getCorps());
+    }
+
+    @Test
     void sansRegleFallbackComportementHistorique() {
         Dossier d = dossierWithResponsable(null);
         HistoriqueOperation h = ligne(d, "agent-1");
