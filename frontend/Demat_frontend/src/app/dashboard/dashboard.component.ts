@@ -14,6 +14,7 @@ import { LigneFileAttente, parUrgence } from '../core/models/file-attente.model'
 import { DelaiBadgeComponent } from '../shared/delai-badge.component';
 import { DossiersListeComponent } from '../shared/dossiers-liste.component';
 import { NotificationsListeComponent } from '../notifications/notifications-liste.component';
+import { DemarcheCarteComponent } from '../shared/demarche-carte.component';
 import { PilotageComponent } from './pilotage.component';
 import { ChiffreComponent } from './chiffre.component';
 import { GraphiqueEtatsComponent } from './graphique-etats.component';
@@ -21,7 +22,7 @@ import { GraphiqueJoursComponent } from './graphique-jours.component';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, DelaiBadgeComponent, DossiersListeComponent, NotificationsListeComponent, PilotageComponent, ChiffreComponent, GraphiqueEtatsComponent, GraphiqueJoursComponent],
+  imports: [RouterLink, DelaiBadgeComponent, DossiersListeComponent, DemarcheCarteComponent, NotificationsListeComponent, PilotageComponent, ChiffreComponent, GraphiqueEtatsComponent, GraphiqueJoursComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -129,10 +130,19 @@ import { GraphiqueJoursComponent } from './graphique-jours.component';
             <app-notifications-liste [notifications]="nouvelles()" />
           </div>
         }
+        @if (dossiers().length) {
+          <div class="figures figures-ligne section">
+            <app-chiffre class="card" icone="dossier" ton="bleu" [valeur]="enTraitement()" libelle="En cours de traitement" />
+            <app-chiffre class="card" icone="retard" [ton]="aCompleter() ? 'orange' : 'gris'" [valeur]="aCompleter()" libelle="À compléter par vous" />
+            <app-chiffre class="card" icone="accepte" ton="vert" [valeur]="dossiers().length - enTraitement() - aCompleter()" libelle="Terminées" />
+          </div>
+        }
         <div class="card section">
           <div class="card-head"><h2>Mes demandes</h2><a routerLink="/dossiers">Toutes mes demandes</a></div>
           @if (erreurDossiers()) {
             <div class="empty"><h3>Vos demandes n'ont pas pu être chargées</h3><button class="btn btn-secondary" type="button" (click)="chargerDossiers()">Réessayer</button></div>
+          } @else if (chargementDossiers()) {
+            <div class="empty">Chargement de vos demandes…</div>
           } @else if (dossiers().length) {
             <app-dossiers-liste [dossiers]="dossiers().slice(0, 4)" [libelles]="libelles()" />
           } @else {
@@ -140,13 +150,13 @@ import { GraphiqueJoursComponent } from './graphique-jours.component';
           }
         </div>
 
-        <div class="spread" style="margin-bottom:12px"><h2>Démarches disponibles</h2><a routerLink="/catalogue">Toutes les démarches</a></div>
+        <div class="spread" style="margin:32px 0 12px"><h2>Démarches disponibles</h2><a routerLink="/catalogue">Toutes les démarches</a></div>
         @if (erreurCatalogue()) {
           <div class="card empty"><h3>Les démarches n'ont pas pu être chargées</h3><button class="btn btn-secondary" type="button" (click)="charger()">Réessayer</button></div>
         } @else {
-          <div class="tiles">
+          <div class="tiles tiles-large">
             @for (p of procedures().slice(0, 6); track p.id) {
-              <a class="card tile" [routerLink]="['/catalogue', p.code]"><h3>{{ p.libelle }}</h3><p>{{ p.description }}</p></a>
+              <app-demarche-carte [p]="p" />
             } @empty { <p class="muted">Aucune démarche n'est publiée pour le moment.</p> }
           </div>
         }
@@ -176,6 +186,7 @@ export class DashboardComponent implements OnInit {
   erreurCatalogue = signal(false);
   erreurDossiers = signal(false);
   erreurFile = signal(false);
+  chargementDossiers = signal(true);
 
   actesADelivrer = signal(0);
   chiffres = signal<TableauDeBord | null>(null);
@@ -183,6 +194,9 @@ export class DashboardComponent implements OnInit {
   traite = computed(() => this.file().length > 0 || this.erreurFile() || this.profil.aProfil('INTERVENANT'));
   enRetard = computed(() => this.file().filter(l => (l.delaiRestantJours ?? 0) < 0).length);
   disponibles = computed(() => this.file().filter(l => !l.prisEnChargeParId).length);
+  enTraitement = computed(() => this.dossiers().filter(d => d.statut === 'SOUMIS' || d.statut === 'EN_COURS').length);
+  /** Ce qui attend le citoyen : un brouillon à déposer ou un complément à fournir. */
+  aCompleter = computed(() => this.dossiers().filter(d => d.statut === 'BROUILLON' || d.statut === 'EN_ATTENTE_COMPLEMENT').length);
   complements = computed(() => this.dossiers().filter(d => d.statut === 'EN_ATTENTE_COMPLEMENT'));
   libelles = computed(() => Object.fromEntries(this.procedures().map(p => [p.code, p.libelle])));
 
@@ -216,9 +230,10 @@ export class DashboardComponent implements OnInit {
 
   chargerDossiers(): void {
     this.erreurDossiers.set(false);
+    this.chargementDossiers.set(true);
     this.service.lister({ usagerId: this.auth.user()?.id }).subscribe({
-      next: data => this.dossiers.set(data ?? []),
-      error: () => this.erreurDossiers.set(true)
+      next: data => { this.dossiers.set(data ?? []); this.chargementDossiers.set(false); },
+      error: () => { this.erreurDossiers.set(true); this.chargementDossiers.set(false); }
     });
   }
 

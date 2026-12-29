@@ -46,7 +46,7 @@ const TYPE_CHAMP_LABEL: Record<string, string> = {
                     <tr>
                       <td>
                         <strong>{{ c.libelle }}</strong>
-                        @if (c.description) { <div class="muted" style="font-size:.85rem">{{ c.description }}</div> }
+                        @if (c.description) { <div class="muted" style="font-size: .87rem">{{ c.description }}</div> }
                       </td>
                       <td>{{ typeChampLabel(c.typeChamp) }}</td>
                       <td>
@@ -74,7 +74,7 @@ const TYPE_CHAMP_LABEL: Record<string, string> = {
                   <li style="padding:8px 0;border-bottom:1px solid var(--line)">
                     <strong>{{ c.libelle }}</strong>
                     @if (c.estObligatoire) { <span class="badge badge-warning" style="margin-left:8px">Obligatoire</span> }
-                    @if (c.aideContextuelle) { <div class="muted" style="font-size:.85rem">{{ c.aideContextuelle }}</div> }
+                    @if (c.aideContextuelle) { <div class="muted" style="font-size: .87rem">{{ c.aideContextuelle }}</div> }
                   </li>
                 }
               </ul>

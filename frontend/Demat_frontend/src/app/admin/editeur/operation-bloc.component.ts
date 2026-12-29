@@ -135,10 +135,10 @@ import { lireOptions } from './editeur-logique';
     .champ { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 150px) 84px 82px; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: .88rem; cursor: pointer; }
     .champ:last-child { border-bottom: 0; }
     .champ:not(.entete):not(.active):hover { background: var(--sunken); }
-    .entete { color: var(--muted); font-size: .8rem; font-weight: 600; cursor: default; padding-block: 8px; border-bottom: 1px solid var(--line) !important; }
+    .entete { color: var(--muted); font-size: .87rem; font-weight: 600; cursor: default; padding-block: 8px; border-bottom: 1px solid var(--line) !important; }
     .champs-liste { min-height: 40px; }
     .champ-libelle { min-width: 0; }
-    .champ-valeurs { display: block; font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .champ-valeurs { display: block; font-size: .87rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .vide { padding: 16px; text-align: center; }
     @container operations (max-width: 620px) {
       .large { display: none; }

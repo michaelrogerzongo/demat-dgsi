@@ -14,14 +14,14 @@ import { numeroDossier } from '../suivi/numero';
     /* Monument des Héros nationaux, Ouagadougou. Photo CC0, Wikimedia Commons, « DSC 0597-10 ». */
     .hero img { position: absolute; z-index: -2; top: 0; right: 0; width: 68%; height: 100%; object-fit: cover; object-position: 43% 50%; }
     .hero::before { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, #003a12 32%, rgba(0,58,18,.82) 48%, rgba(0,58,18,.3) 70%, rgba(0,58,18,.18)); }
-    .hero > div { max-width: 1160px; margin: 0 auto; padding: 84px 28px 88px; }
+    .hero > div { max-width: 1280px; margin: 0 auto; padding: 84px 28px 88px; }
     .hero h1 { font-size: clamp(2rem, 4.4vw, 3.1rem); line-height: 1.12; max-width: 14ch; }
     .hero p { color: #dcecdd; font-size: 1.08rem; max-width: 46ch; margin: 16px 0 30px; }
     .hero form { display: flex; max-width: 560px; background: #fff; border-radius: var(--r-md); padding: 6px; }
     .hero form:focus-within { box-shadow: 0 0 0 3px var(--accent); }
     .hero .input { flex: 1; min-width: 0; border: 0; box-shadow: none; padding: 12px 14px; font-size: 1rem; }
     .titre { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
-    .titre h2, .etapes h2, .suivi h2 { font-size: 1.3rem; }
+    .titre h2, .etapes h2, .suivi h2 { font-size: 1.5rem; }
     .tile h3 { font-size: 1.08rem; font-weight: 650; }
     .etapes { margin-top: 56px; }
     .etapes ol { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px 32px; }
@@ -65,7 +65,7 @@ import { numeroDossier } from '../suivi/numero';
             <button class="btn btn-secondary" type="button" (click)="charger()">Réessayer</button>
           </div>
         } @else {
-          <div class="tiles">
+          <div class="tiles tiles-large">
             @for (p of trouvees(); track p.id) {
               <article class="card tile">
                 @if (p.organisationNom) { <span class="faint">{{ p.organisationNom }}</span> }

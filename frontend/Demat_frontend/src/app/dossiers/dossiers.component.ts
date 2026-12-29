@@ -21,9 +21,9 @@ import { filtrer, statutsPresents } from './filtre-dossiers';
       </div>
       @if (dossiers().length && !erreur()) {
         <div class="tabs" role="group" aria-label="Filtrer par statut" style="margin-bottom:12px">
-          <button type="button" [attr.aria-pressed]="!statut()" (click)="aller('', 1)">Tous ({{ dossiers().length }})</button>
+          <button type="button" [attr.aria-pressed]="!statut()" (click)="aller('', 1)">Tous <span class="nombre">{{ dossiers().length }}</span></button>
           @for (s of statuts(); track s.code) {
-            <button type="button" [attr.aria-pressed]="statut() === s.code" (click)="aller(s.code, 1)">{{ s.libelle }} ({{ s.nombre }})</button>
+            <button type="button" [attr.aria-pressed]="statut() === s.code" (click)="aller(s.code, 1)">{{ s.libelle }} <span class="nombre">{{ s.nombre }}</span></button>
           }
         </div>
       }

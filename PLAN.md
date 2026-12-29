@@ -141,3 +141,9 @@ Validation pour commencer ? ✅
 - [x] Dossier refusé : aucun fichier téléchargeable ; pièces jointes réservées aux personnes ayant accès au dossier
 - [x] Utilisateurs : administrateurs et managers ne voient et ne nomment que les agents de leur organisation
 - [x] Complément : la réponse du citoyen rouvre l'opération chez l'agent ; V26 répare les dossiers déjà bloqués
+- [x] Design espace citoyen : accueil avec chiffres clés, liste des dossiers alignée, cartes de démarches communes à l'accueil et au catalogue
+- [x] Formulaires : mise en page automatique selon les champs de chaque procédure (demande, traitement par l'agent, correction), sans réglage
+- [x] Lisibilité : titres plus grands et plus gras, contrastes renforcés, champs et formulaires plus larges sur toutes les pages
+- [x] Formulaire de demande : tailles réduites, en-tête, icônes par bloc et progression des champs obligatoires
+- [x] Listes déroulantes : filtre de recherche automatique dans toute l'application
+- [x] Page d'un dossier : réponses rangées par opération, documents en liste, historique en frise

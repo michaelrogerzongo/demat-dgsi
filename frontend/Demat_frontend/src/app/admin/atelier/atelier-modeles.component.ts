@@ -42,14 +42,14 @@ import { PanneauVariablesComponent } from './panneau-variables.component';
     .modele:hover { background: var(--sunken); }
     .modele.actif { border-left-color: var(--primary); background: var(--primary-soft); }
     .modele strong { display: block; font-size: .9rem; font-weight: 600; color: var(--ink); }
-    .modele .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .78rem; color: var(--muted); margin-top: 3px; }
+    .modele .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .87rem; color: var(--muted); margin-top: 3px; }
     .document { min-width: 0; }
     .titre h2 { font-size: 1.15rem; }
-    .titre p { color: var(--muted); font-size: .85rem; margin-top: 2px; }
+    .titre p { color: var(--muted); font-size: .87rem; margin-top: 2px; }
     .barre { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 10px; }
     .barre .row-wrap { gap: 8px; }
     .bascule { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
-    .bascule button { font: inherit; font-size: .85rem; font-weight: 550; padding: 8px 12px; border: 0; background: var(--surface); color: var(--muted); cursor: pointer; }
+    .bascule button { font: inherit; font-size: .87rem; font-weight: 550; padding: 8px 12px; border: 0; background: var(--surface); color: var(--muted); cursor: pointer; }
     .bascule button + button { border-left: 1px solid var(--line-strong); }
     .bascule button[aria-pressed='true'] { background: var(--ink); color: #fff; }
     .bascule button:disabled { cursor: not-allowed; opacity: .5; }
