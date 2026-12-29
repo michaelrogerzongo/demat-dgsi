@@ -22,4 +22,11 @@ public interface OperationIntervenantRepository extends JpaRepository<OperationI
 
     Optional<OperationIntervenant> findFirstByUtilisateurIdAndOperationProcedureVersionProcedureOrganisationId(
             UUID utilisateurId, UUID organisationId);
+
+    @org.springframework.data.jpa.repository.Query("""
+        SELECT DISTINCT u FROM OperationIntervenant oi JOIN oi.utilisateur u
+         WHERE u.actif = true AND oi.operation.procedureVersion.procedure.id IN :procedureIds
+        """)
+    List<bf.gov.dgsi.demat.utilisateur.Utilisateur> findAgentsDesProcedures(
+            @org.springframework.data.repository.query.Param("procedureIds") java.util.Collection<UUID> procedureIds);
 }

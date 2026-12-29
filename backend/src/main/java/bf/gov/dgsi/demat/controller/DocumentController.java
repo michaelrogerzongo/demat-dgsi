@@ -56,6 +56,7 @@ public class DocumentController {
         var ctx = securite.extraire(authentication);
         securite.exigerAccesDossier(dossier, ctx);
         habilitation.exigerEcriture(dossier, ctx.id());
+        habilitation.exigerCorrectionOuverte(dossier, ctx.id());
         AuteurInfo auteur = auteur(authentication, http);
         Document doc = documentService.enregistrer(dossier, typeDocumentId, titre, fichier, auteur);
         return ResponseEntity.status(HttpStatus.CREATED).body(DocumentService.toDto(doc));

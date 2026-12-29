@@ -80,4 +80,33 @@ public interface HistoriqueOperationRepository extends JpaRepository<HistoriqueO
         """)
     List<HistoriqueOperation> findEnAttentePourAgent(@Param("agentId") String agentId,
                                                      @Param("agentUuid") UUID agentUuid);
+
+    /** Étapes en attente d'une décision d'agent, pour les procédures données. */
+    @Query("""
+        SELECT h FROM HistoriqueOperation h
+          JOIN FETCH h.operation o JOIN FETCH o.procedureVersion v JOIN FETCH v.procedure p
+         WHERE h.courante = true AND h.decision IS NULL AND p.id IN :procedureIds
+           AND h.dossier.statut IN (bf.gov.dgsi.demat.dossier.StatutDossier.SOUMIS,
+                                    bf.gov.dgsi.demat.dossier.StatutDossier.EN_COURS)
+        """)
+    List<HistoriqueOperation> findOuvertes(@Param("procedureIds") java.util.Collection<UUID> procedureIds);
+
+    /** Nombre de dossiers sur lesquels cette personne a pris une décision depuis la date donnée. */
+    @Query("""
+        SELECT count(DISTINCT h.dossier.id) FROM HistoriqueOperation h
+         WHERE h.prisEnChargeParId = :agentId AND h.decision IS NOT NULL AND h.dateDecision >= :depuis
+        """)
+    long compterDossiersTraites(@Param("agentId") String agentId, @Param("depuis") java.time.Instant depuis);
+
+    interface DossierTraite {
+        UUID getDossierId();
+        java.time.Instant getDateDecision();
+    }
+
+    /** Décisions récentes de cette personne, pour le graphique du tableau de bord. */
+    @Query("""
+        SELECT h.dossier.id AS dossierId, h.dateDecision AS dateDecision FROM HistoriqueOperation h
+         WHERE h.prisEnChargeParId = :agentId AND h.decision IS NOT NULL AND h.dateDecision >= :depuis
+        """)
+    List<DossierTraite> findDossiersTraites(@Param("agentId") String agentId, @Param("depuis") java.time.Instant depuis);
 }

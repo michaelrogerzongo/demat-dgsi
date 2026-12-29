@@ -70,6 +70,7 @@ public class ChampValeurController {
                                                             Authentication auth, HttpServletRequest http) {
         Dossier dossier = chargerDossierModifiable(dto.getDossierId(), auth);
         Champ champ = chargerChamp(dto.getChampId());
+        habilitation.exigerChampsUsager(dossier, champ.getOperation(), securite.extraire(auth).id());
         String valeurBrute = extraireValeurBrute(dto, champ.getTypeChamp());
         ChampValeur saved = service.sauvegarderValeur(dossier, champ, valeurBrute, auteurId(auth, http));
         return ResponseEntity.status(HttpStatus.CREATED).body(mapper.toDto(saved));
@@ -80,6 +81,7 @@ public class ChampValeurController {
                                                                       Authentication auth, HttpServletRequest http) {
         Dossier dossier = chargerDossierModifiable(demande.dossierId(), auth);
         Operation operation = chargerOperation(demande.operationId());
+        habilitation.exigerChampsUsager(dossier, operation, securite.extraire(auth).id());
         List<ChampValeur> sauvegardes = service.sauvegarderValeurs(dossier, operation,
                 demande.valeurs(), auteurId(auth, http), demande.verifierObligatoires());
         return ResponseEntity.ok(mapper.toDtoList(sauvegardes));
@@ -131,6 +133,7 @@ public class ChampValeurController {
         }
         Dossier dossier = chargerDossierModifiable(dto.getDossierId(), auth);
         Champ champ = chargerChamp(dto.getChampId());
+        habilitation.exigerChampsUsager(dossier, champ.getOperation(), securite.extraire(auth).id());
         String valeurBrute = extraireValeurBrute(dto, champ.getTypeChamp());
         ChampValeur saved = service.sauvegarderValeur(dossier, champ, valeurBrute, auteurId(auth, http));
         return ResponseEntity.ok(mapper.toDto(saved));
@@ -149,7 +152,9 @@ public class ChampValeurController {
 
     private Dossier chargerDossierModifiable(UUID id, Authentication auth) {
         Dossier d = chargerDossierSecurise(id, auth);
-        habilitation.exigerEcriture(d, securite.extraire(auth).id());
+        String utilisateurId = securite.extraire(auth).id();
+        habilitation.exigerEcriture(d, utilisateurId);
+        habilitation.exigerCorrectionOuverte(d, utilisateurId);
         return d;
     }
 

@@ -81,6 +81,31 @@ public class HabilitationService {
         throw new HabilitationException("Vous n'êtes pas habilité à modifier ce dossier.");
     }
 
+    /**
+     * L'usager ne modifie sa demande qu'avant le dépôt ou quand un complément lui est demandé.
+     * Le reste du temps, l'agent doit instruire un dossier qui ne change pas sous ses yeux.
+     */
+    public void exigerCorrectionOuverte(Dossier dossier, String utilisateurId) {
+        if (agitCommeUsager(dossier, utilisateurId)
+                && dossier.getStatut() != StatutDossier.BROUILLON
+                && dossier.getStatut() != StatutDossier.EN_ATTENTE_COMPLEMENT) {
+            throw new HabilitationException(
+                    "Votre demande n'est plus modifiable, sauf si un complément vous est demandé.");
+        }
+    }
+
+    /** L'usager ne remplit que l'étape de saisie : les autres champs appartiennent aux agents. */
+    public void exigerChampsUsager(Dossier dossier, Operation operation, String utilisateurId) {
+        if (agitCommeUsager(dossier, utilisateurId) && !"SAISIE".equals(operation.getTypeOperation())) {
+            throw new HabilitationException("Ces informations sont remplies par l'administration.");
+        }
+    }
+
+    private boolean agitCommeUsager(Dossier dossier, String utilisateurId) {
+        return utilisateurId != null && utilisateurId.equals(dossier.getUsagerId())
+                && !estIntervenant(dossier, dossier.getOperationCourante(), utilisateurId);
+    }
+
     /** Ce que l'utilisateur peut faire sur le dossier, pour adapter l'écran. */
     public record Droits(boolean traiter, boolean delivrer, boolean documentPrevu, boolean modelePret) { }
 

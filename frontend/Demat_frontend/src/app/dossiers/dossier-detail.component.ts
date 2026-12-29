@@ -1,8 +1,8 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, ValidatorFn, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Observable } from 'rxjs';
+import { forkJoin, Observable, of, switchMap } from 'rxjs';
 import { AuthService } from '../core/services/auth.service';
 import { CatalogueService } from '../core/services/catalogue.service';
 import { DossierService } from '../core/services/dossier.service';
@@ -19,6 +19,7 @@ import { ChampDto } from '../core/models/catalogue.model';
 import { parcoursDossier } from '../core/etat';
 import { CasesACocherComponent } from '../shared/cases-a-cocher.component';
 import { EtatBadgeComponent } from '../shared/etat-badge.component';
+import { CorrectionComplementComponent } from './correction-complement.component';
 
 interface ActionDossier {
   cible: string;
@@ -44,7 +45,7 @@ const ACTIONS: ActionDossier[] = [
 
 @Component({
   selector: 'app-dossier-detail',
-  imports: [DatePipe, FormsModule, ReactiveFormsModule, RouterLink, EtatBadgeComponent, CasesACocherComponent],
+  imports: [DatePipe, FormsModule, ReactiveFormsModule, RouterLink, EtatBadgeComponent, CasesACocherComponent, CorrectionComplementComponent],
   template: `
     <div class="page">
       <a class="back" [routerLink]="auth.isAgent() && enAgent ? '/agent/queue' : '/dossiers'">
@@ -70,7 +71,13 @@ const ACTIONS: ActionDossier[] = [
               <div class="track-step" [class.done]="e.fait" [class.current]="e.courant" [attr.aria-current]="e.courant ? 'step' : null">{{ e.libelle }}</div>
             }
           </div>
-          @if (d.statut === 'EN_ATTENTE_COMPLEMENT') { <div class="alert alert-warning" style="margin-top:16px">Un complément est demandé pour poursuivre le traitement.</div> }
+          @if (d.statut === 'EN_ATTENTE_COMPLEMENT') { 
+            <div class="alert alert-warning" style="margin-top:16px">
+              <strong>Un complément est demandé pour poursuivre le traitement.</strong>
+              @if (demandeComplement(); as m) { <div style="margin-top:6px;white-space:pre-line">Message de l'agent : {{ m }}</div> }
+              @if (proprietaire()) { <div style="margin-top:6px">Corrigez vos informations{{ champsFichier().length ? ' et remplacez les documents incorrects' : '' }}, puis cliquez sur « Envoyer mon complément ».</div> }
+            </div>
+          }
           @if (d.statut === 'REFUSE') { <div class="alert alert-error" style="margin-top:16px">Demande refusée{{ d.motifRejet ? ' : ' + d.motifRejet : '.' }}</div> }
           @if (d.statut !== 'REFUSE' && proprietaire() && acteValide(); as a) {
             <div class="alert alert-info row-wrap" role="status" style="margin-top:16px;justify-content:space-between;align-items:center">
@@ -144,11 +151,15 @@ const ACTIONS: ActionDossier[] = [
           </div>
         }
 
-        @if (d.champValeurs && d.champValeurs.length > 0) {
+        @if (correctionOuverte() && champsSaisie().length > 0) {
+          <app-correction-complement [champs]="champsSaisie()" [valeurs]="d.champValeurs ?? []" />
+        }
+
+        @if (valeursAffichees().length > 0) {
           <div class="card card-pad section">
             <h2>Informations saisies</h2>
             <dl class="facts">
-              @for (v of d.champValeurs!; track v.id) {
+              @for (v of valeursAffichees(); track v.id) {
                 <div>
                   <dt>{{ v.champLibelle ?? v.champCode ?? '—' }}</dt>
                   <dd>{{ formaterValeur(v) }}</dd>
@@ -366,6 +377,8 @@ export class DossierDetailComponent implements OnInit {
   erreurActe = signal('');
   motifActe = '';
   champsFichier = signal<ChampDto[]>([]);
+  champsSaisie = signal<ChampDto[]>([]);
+  private correction = viewChild(CorrectionComplementComponent);
   fichierEnCours = signal<string | null>(null);
   erreurFichier = signal('');
   indisponible = signal(false);
@@ -405,11 +418,28 @@ export class DossierDetailComponent implements OnInit {
 
   peutTraiter = computed(() => this.auth.isAgent() && this.droits().traiter && !this.prisParUnAutre());
 
-  /** Un dossier clos ne reçoit plus de pièce. */
+  /** Le formulaire est rouvert au citoyen tant que l'agent attend son complément. */
+  correctionOuverte = computed(() => this.proprietaire() && this.dossier()?.statut === 'EN_ATTENTE_COMPLEMENT');
+
+  /** Les champs en cours de correction ne sont pas répétés en lecture seule. */
+  valeursAffichees = computed(() => {
+    const valeurs = this.dossier()?.champValeurs ?? [];
+    if (!this.correctionOuverte()) return valeurs;
+    const corriges = new Set(this.champsSaisie().map(c => c.id));
+    return valeurs.filter(v => !corriges.has(v.champId));
+  });
+
+  /** Ce que l'agent a écrit en demandant le dernier complément. */
+  demandeComplement = computed(() => this.historique()
+    .filter(h => h.decision === 'COMPLEMENT_DEMANDE')
+    .sort((a, b) => (a.dateDecision ?? '').localeCompare(b.dateDecision ?? ''))
+    .pop()?.commentaire ?? '');
+
+  /** Un dossier clos ne reçoit plus de pièce ; le citoyen n'en joint qu'avant le dépôt ou pour un complément. */
   peutJoindre = computed(() => {
     const d = this.dossier();
     if (!d || ['ACCEPTE', 'REFUSE', 'ANNULE'].includes(d.statut)) return false;
-    return this.proprietaire() || this.peutTraiter();
+    return this.peutTraiter() || (this.proprietaire() && ['BROUILLON', 'EN_ATTENTE_COMPLEMENT'].includes(d.statut));
   });
 
   /** Dit à l'agent pourquoi il ne peut pas agir, au lieu de laisser un écran muet. */
@@ -505,12 +535,19 @@ export class DossierDetailComponent implements OnInit {
       next: versions => {
         const version = (versions ?? []).find(v => v.id === dossier.procedureVersionId);
         if (!version) return;
-        this.catalogue.getChamps(dossier.procedureCode!, version.versionNumero).subscribe({
-          next: champs => {
+        forkJoin({
+          champs: this.catalogue.getChamps(dossier.procedureCode!, version.versionNumero),
+          operations: this.catalogue.getOperations(dossier.procedureCode!, version.versionNumero)
+        }).subscribe({
+          next: ({ champs, operations }) => {
+            const saisieId = (operations ?? []).find(o => o.typeOperation === 'SAISIE')?.id;
             const fichiers = (champs ?? [])
               .filter(c => c.typeChamp === 'FICHIER' && c.estEnLigne && c.active)
               .sort((a, b) => a.ordre - b.ordre);
             this.champsFichier.set(fichiers);
+            this.champsSaisie.set((champs ?? [])
+              .filter(c => c.operationId === saisieId && c.typeChamp !== 'FICHIER' && c.estEnLigne && c.active)
+              .sort((a, b) => a.ordre - b.ordre));
           }
         });
       }
@@ -784,6 +821,11 @@ export class DossierDetailComponent implements OnInit {
       this.erreur.set('Indiquez un motif avant de continuer.');
       return;
     }
+    const corrections = this.correctionOuverte() && action.cible === 'EN_COURS' ? this.correction()?.corrections() : undefined;
+    if (corrections === null) {
+      this.erreur.set('Vérifiez les champs signalés en rouge avant d\'envoyer.');
+      return;
+    }
     this.erreur.set('');
     this.envoi.set(true);
 
@@ -804,11 +846,11 @@ export class DossierDetailComponent implements OnInit {
         });
         break;
       default:
-        appel$ = this.service.transitionner({
+        appel$ = this.enregistrerCorrections(d.id, corrections).pipe(switchMap(() => this.service.transitionner({
           dossierId: d.id,
           nouveauStatut: action.cible,
           commentaire: this.motif.trim() || undefined
-        });
+        })));
     }
 
     appel$.subscribe({
@@ -823,6 +865,12 @@ export class DossierDetailComponent implements OnInit {
         this.charger(d.reference);
       }
     });
+  }
+
+  private enregistrerCorrections(dossierId: string, corrections: Record<string, string> | undefined): Observable<unknown> {
+    const operationId = this.champsSaisie()[0]?.operationId;
+    if (!operationId || !corrections || Object.keys(corrections).length === 0) return of(null);
+    return this.service.sauvegarderChamps(dossierId, operationId, corrections, true);
   }
 
   ajouterObservation(): void {

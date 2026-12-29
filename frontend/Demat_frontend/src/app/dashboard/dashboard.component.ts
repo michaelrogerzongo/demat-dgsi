@@ -4,17 +4,22 @@ import { AuthService } from '../core/services/auth.service';
 import { CatalogueService } from '../core/services/catalogue.service';
 import { DossierService } from '../core/services/dossier.service';
 import { FileAttenteService } from '../core/services/file-attente.service';
-import { AdminProcedureService } from '../core/services/admin-procedure.service';
+import { TableauDeBordService } from '../core/services/tableau-de-bord.service';
 import { ProfilService } from '../core/services/profil.service';
 import { ProcedureDto } from '../core/models/catalogue.model';
 import { DossierDto } from '../core/models/dossier.model';
+import { TableauDeBord } from '../core/models/tableau-de-bord.model';
 import { LigneFileAttente, parUrgence } from '../core/models/file-attente.model';
 import { DelaiBadgeComponent } from '../shared/delai-badge.component';
 import { DossiersListeComponent } from '../shared/dossiers-liste.component';
+import { PilotageComponent } from './pilotage.component';
+import { ChiffreComponent } from './chiffre.component';
+import { GraphiqueEtatsComponent } from './graphique-etats.component';
+import { GraphiqueJoursComponent } from './graphique-jours.component';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, DelaiBadgeComponent, DossiersListeComponent],
+  imports: [RouterLink, DelaiBadgeComponent, DossiersListeComponent, PilotageComponent, ChiffreComponent, GraphiqueEtatsComponent, GraphiqueJoursComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -26,11 +31,36 @@ import { DossiersListeComponent } from '../shared/dossiers-liste.component';
       </div>
 
       @if (auth.isAgent()) {
-        @if (orphelines().length) {
-          <div class="alert alert-warning section">
-            @for (p of orphelines(); track p.id) {
-              <div>La procédure « {{ p.libelle }} » n'a pas d'organisation. <a [routerLink]="['/admin/procedures', p.code, 'modifier']">La rattacher</a></div>
-            }
+        @if (erreurChiffres()) {
+          <div class="alert alert-error section" role="alert">Les chiffres n'ont pas pu être chargés. <button class="btn btn-secondary btn-sm" type="button" (click)="chargerChiffres()">Réessayer</button></div>
+        }
+        @if (chiffres()?.plateforme; as pl) {
+          <div class="figures section">
+            <a class="card lien" routerLink="/admin/organisations"><app-chiffre icone="organisation" ton="vert" [valeur]="pl.organisations" libelle="Organisations actives" /></a>
+            <a class="card lien" routerLink="/admin/utilisateurs"><app-chiffre icone="personnes" ton="bleu" [valeur]="pl.utilisateurs" libelle="Utilisateurs actifs" /></a>
+            <a class="card lien" routerLink="/catalogue"><app-chiffre icone="procedure" ton="vert" [valeur]="pl.proceduresPubliees" libelle="Procédures publiées" /></a>
+            <app-chiffre class="card" icone="dossier" ton="orange" [valeur]="pl.dossiers" libelle="Dossiers déposés" />
+          </div>
+          <div class="deux">
+            <app-graphique-jours titre="Dossiers déposés" [jours]="pl.depots" singulier="dossier déposé" pluriel="dossiers déposés" />
+            <app-graphique-etats [dossiers]="pl.etats" />
+          </div>
+          <div class="card section">
+            <div class="card-head"><h2>À régler</h2></div>
+            <div class="list">
+              @if (pl.agentsSansRole; as n) {
+                <div class="list-row"><span>{{ n === 1 ? 'Une personne n\\'a' : n + ' personnes n\\'ont' }} aucun rôle dans une organisation.</span><a routerLink="/admin/utilisateurs">Donner un rôle</a></div>
+              }
+              @for (p of pl.sansOrganisation; track p.code) {
+                <div class="list-row"><span>« {{ p.libelle }} » <span class="faint">{{ p.code }}</span> n'a pas d'organisation.</span><a [routerLink]="['/admin/procedures', p.code, 'modifier']">La rattacher</a></div>
+              }
+              @for (p of pl.sansManager; track p.code) {
+                <div class="list-row"><span>« {{ p.libelle }} » <span class="faint">{{ p.code }}</span> n'a pas de manager.</span><span class="faint">À nommer par l'administrateur de l'organisation</span></div>
+              }
+              @if (!pl.agentsSansRole && !pl.sansOrganisation.length && !pl.sansManager.length) {
+                <div class="muted">Rien à régler : chaque agent a un rôle, chaque procédure a une organisation et un manager.</div>
+              }
+            </div>
           </div>
         }
         @if (actesADelivrer(); as n) {
@@ -39,17 +69,19 @@ import { DossiersListeComponent } from '../shared/dossiers-liste.component';
             <a routerLink="/agent/queue" [queryParams]="{ vue: 'actes' }">Voir les actes à délivrer</a>
           </div>
         }
+        @if (chiffres()?.pilotage; as pi) { <app-pilotage [p]="pi" [manager]="profil.manager()" /> }
         @if (!traite()) {
-          @if (!auth.isSuperAdmin() && !profil.adminOrganisation()) {
+          @if (!auth.isSuperAdmin() && !profil.adminOrganisation() && !profil.manager()) {
             <div class="card empty section"><h3>Aucun rôle ne vous est encore confié</h3><p>L'administrateur de votre organisation doit vous nommer manager, ou un manager vous affecter à une opération.</p></div>
           }
         } @else if (erreurFile()) {
           <div class="alert alert-error section" role="alert">Vos dossiers à traiter n'ont pas pu être chargés. Rechargez la page.</div>
         } @else {
           <div class="figures section">
-            <div class="card figure"><div class="value mono">{{ enRetard() }}</div><div class="label">En retard</div></div>
-            <div class="card figure"><div class="value mono">{{ disponibles() }}</div><div class="label">À prendre en charge</div></div>
-            <div class="card figure"><div class="value mono">{{ file().length - disponibles() }}</div><div class="label">Déjà entre vos mains</div></div>
+            <app-chiffre class="card" icone="retard" [ton]="enRetard() ? 'orange' : 'gris'" [valeur]="enRetard()" libelle="En retard" />
+            <app-chiffre class="card" icone="arrivee" ton="bleu" [valeur]="disponibles()" libelle="À prendre en charge" />
+            <app-chiffre class="card" icone="dossier" ton="bleu" [valeur]="file().length - disponibles()" libelle="Déjà entre vos mains" />
+            @if (chiffres(); as c) { <app-chiffre class="card" icone="accepte" ton="vert" [valeur]="c.traitesCeMois" [libelle]="(c.traitesCeMois > 1 ? 'Dossiers traités' : 'Dossier traité') + ' ce mois-ci'" /> }
           </div>
           <div class="card section">
             <div class="card-head"><h2>À traiter en premier</h2><a routerLink="/agent/queue">Toute la file</a></div>
@@ -67,6 +99,7 @@ import { DossiersListeComponent } from '../shared/dossiers-liste.component';
               </div>
             }
           </div>
+          @if (chiffres(); as c) { <app-graphique-jours titre="Dossiers traités" [jours]="c.traitesParJour" singulier="dossier traité" pluriel="dossiers traités" /> }
         }
         <div class="tiles">
           @if (auth.isSuperAdmin()) {
@@ -111,12 +144,16 @@ import { DossiersListeComponent } from '../shared/dossiers-liste.component';
         }
       }
     </div>
+  `,
+  styles: `
+    a.lien { color: inherit; }
+    a.lien:hover { text-decoration: none; border-color: var(--primary); }
   `
 })
 export class DashboardComponent implements OnInit {
   auth = inject(AuthService);
   profil = inject(ProfilService);
-  private adminProcedures = inject(AdminProcedureService);
+  private tableau = inject(TableauDeBordService);
   private catalogue = inject(CatalogueService);
   private service = inject(DossierService);
   private fileAttente = inject(FileAttenteService);
@@ -129,8 +166,9 @@ export class DashboardComponent implements OnInit {
   erreurFile = signal(false);
 
   actesADelivrer = signal(0);
-  orphelines = signal<ProcedureDto[]>([]);
-  traite = computed(() => this.file().length > 0 || this.erreurFile() || this.profil.aProfil('INTERVENANT', 'RESPONSABLE_PROCEDURE'));
+  chiffres = signal<TableauDeBord | null>(null);
+  erreurChiffres = signal(false);
+  traite = computed(() => this.file().length > 0 || this.erreurFile() || this.profil.aProfil('INTERVENANT'));
   enRetard = computed(() => this.file().filter(l => (l.delaiRestantJours ?? 0) < 0).length);
   disponibles = computed(() => this.file().filter(l => !l.prisEnChargeParId).length);
   complements = computed(() => this.dossiers().filter(d => d.statut === 'EN_ATTENTE_COMPLEMENT'));
@@ -138,12 +176,7 @@ export class DashboardComponent implements OnInit {
 
   ngOnInit(): void {
     if (this.auth.isAgent()) {
-      if (this.auth.isSuperAdmin()) {
-        this.adminProcedures.lister().subscribe({
-          next: l => this.orphelines.set((l ?? []).filter(p => !p.organisationId)),
-          error: () => {}
-        });
-      }
+      this.chargerChiffres();
       this.service.actesADelivrer().subscribe({ next: l => this.actesADelivrer.set(l?.length ?? 0), error: () => {} });
       this.fileAttente.lister().subscribe({
         next: l => this.file.set([...(l ?? [])].sort(parUrgence)),
@@ -153,6 +186,11 @@ export class DashboardComponent implements OnInit {
       this.charger();
       this.chargerDossiers();
     }
+  }
+
+  chargerChiffres(): void {
+    this.erreurChiffres.set(false);
+    this.tableau.lire().subscribe({ next: t => this.chiffres.set(t), error: () => this.erreurChiffres.set(true) });
   }
 
   charger(): void {
