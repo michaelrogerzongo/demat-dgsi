@@ -153,3 +153,4 @@ Validation pour commencer ? ✅
 - [x] Versions d’une procédure : en-tête avec état, opérations en parcours numéroté, document délivré et versions réorganisés
 - [x] Procédures : liste avec état, recherche, onglet « Toutes » et manager manquant signalé
 - [x] Atelier des modèles : document élargi, modèles en liste avec recherche, commandes regroupées, variables déjà placées cochées
+- [x] Modifier / Nouvelle procédure : en-tête, champs regroupés en deux blocs, erreurs repérées
