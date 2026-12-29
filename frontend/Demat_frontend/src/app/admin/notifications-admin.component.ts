@@ -1,8 +1,12 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { HttpParams } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { ApiService } from '../core/services/api.service';
+import { listeDansAdresse, PAR_PAGE, Position } from '../shared/pagination';
+import { PaginationComponent } from '../shared/pagination.component';
 
 interface NotificationDto {
   id: string;
@@ -19,9 +23,13 @@ interface NotificationDto {
   dateCreation: string;
 }
 
+/** Le journal grandit à chaque étape de chaque dossier : le serveur n'envoie qu'une page. */
+type PageNotifications = Position & { lignes: NotificationDto[] };
+const VIDE: PageNotifications = { lignes: [], numero: 1, pages: 1, de: 0, a: 0, total: 0 };
+
 @Component({
   selector: 'app-notifications-admin',
-  imports: [DatePipe, FormsModule, RouterLink],
+  imports: [DatePipe, FormsModule, RouterLink, PaginationComponent],
   template: `
     <div class="page">
       <p style="margin-bottom:14px"><a routerLink="/dashboard">← Tableau de bord</a></p>
@@ -31,14 +39,14 @@ interface NotificationDto {
           <p class="muted" style="margin:0">Journal des messages envoyés au citoyen (SMTP en attente).</p>
         </div>
         <div class="row-wrap">
-          <select class="input" [(ngModel)]="filtreStatut" (ngModelChange)="rafraichir()" name="filtreStatut"
+          <select class="input" [ngModel]="statut()" (ngModelChange)="liste.aller(1, { statut: $event })" name="filtreStatut"
                   style="min-width:180px">
             <option value="">Tous les statuts</option>
             <option value="EN_ATTENTE">En attente</option>
             <option value="ENVOYEE">Envoyées</option>
             <option value="ECHEC">Échecs</option>
           </select>
-          <select class="input" [(ngModel)]="filtreType" (ngModelChange)="rafraichir()" name="filtreType"
+          <select class="input" [ngModel]="type()" (ngModelChange)="liste.aller(1, { type: $event })" name="filtreType"
                   style="min-width:200px">
             <option value="">Tous les types</option>
             <option value="STATUT_DOSSIER">Statut dossier</option>
@@ -52,12 +60,12 @@ interface NotificationDto {
 
       @if (erreur()) { <div class="alert alert-error">{{ erreur() }}</div> }
 
-      @if (chargement()) {
+      @if (chargement() && !page().total) {
         <div class="empty">Chargement…</div>
-      } @else if (notifications().length === 0) {
+      } @else if (page().lignes.length === 0) {
         <div class="empty">Aucune notification.</div>
       } @else {
-        <div class="card card-pad">
+        <div class="card">
           <div class="table-wrap">
             <table class="table">
               <thead>
@@ -71,7 +79,7 @@ interface NotificationDto {
                 </tr>
               </thead>
               <tbody>
-                @for (n of notifications(); track n.id) {
+                @for (n of page().lignes; track n.id) {
                   <tr>
                     <td><span class="badge" [class]="badgeType(n.typeNotification)">{{ labelType(n.typeNotification) }}</span></td>
                     <td>
@@ -87,31 +95,40 @@ interface NotificationDto {
               </tbody>
             </table>
           </div>
+          <app-pagination [position]="page()" nom="notifications" (aller)="liste.aller($event)" />
         </div>
       }
     </div>
   `
 })
-export class NotificationsAdminComponent implements OnInit {
+export class NotificationsAdminComponent {
   private api = inject(ApiService);
 
-  notifications = signal<NotificationDto[]>([]);
+  liste = listeDansAdresse();
+  statut = computed(() => this.liste.lire('statut'));
+  type = computed(() => this.liste.lire('type'));
+  page = signal<PageNotifications>(VIDE);
+  private requete?: Subscription;
   chargement = signal(false);
   erreur = signal('');
-  filtreStatut = '';
-  filtreType = '';
 
-  ngOnInit(): void { this.rafraichir(); }
+  constructor() {
+    effect(() => {
+      this.statut(); this.type(); this.liste.page();
+      untracked(() => this.rafraichir());
+    });
+  }
 
   rafraichir(): void {
     this.chargement.set(true);
     this.erreur.set('');
-    const params: string[] = [];
-    if (this.filtreStatut) params.push('statut=' + encodeURIComponent(this.filtreStatut));
-    if (this.filtreType) params.push('type=' + encodeURIComponent(this.filtreType));
-    const url = '/admin/notifications' + (params.length ? '?' + params.join('&') : '');
-    this.api.get<NotificationDto[]>(url).subscribe({
-      next: list => { this.chargement.set(false); this.notifications.set(list ?? []); },
+    let params = new HttpParams().set('page', this.liste.page()).set('taille', PAR_PAGE);
+    if (this.statut()) params = params.set('statut', this.statut());
+    if (this.type()) params = params.set('type', this.type());
+    // Une réponse en retard ne remplace pas la page demandée ensuite.
+    this.requete?.unsubscribe();
+    this.requete = this.api.get<PageNotifications | null>('/admin/notifications', params).subscribe({
+      next: page => { this.chargement.set(false); this.page.set(page ?? VIDE); },
       error: e => { this.chargement.set(false); this.erreur.set(e?.error?.message ?? 'Erreur lors du chargement.'); }
     });
   }

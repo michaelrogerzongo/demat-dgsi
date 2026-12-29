@@ -2,20 +2,22 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from '../core/services/auth.service';
 import { FileAttenteService } from '../core/services/file-attente.service';
+import { MesNotificationsService } from '../core/services/mes-notifications.service';
 import { ProfilService } from '../core/services/profil.service';
 
-interface Lien { url: string; libelle: string; icone: string; exact?: boolean; compteur?: boolean; }
+interface Lien { url: string; libelle: string; icone: string; exact?: boolean; compteur?: 'dossiers' | 'notifications'; }
 interface Groupe { titre: string; liens: Lien[]; }
 
 const TABLEAU: Lien = { url: '/dashboard', libelle: 'Tableau de bord', icone: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z' };
 const CATALOGUE: Lien = { url: '/catalogue', libelle: 'Procédures publiées', icone: 'M4 5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 1-2-2zM4 17h15M8 7h7' };
 const MES_DOSSIERS: Lien = { url: '/dossiers', libelle: 'Mes dossiers', exact: true, icone: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' };
-const FILE: Lien = { url: '/agent/queue', libelle: 'Mes dossiers', compteur: true, icone: 'M4 13l2-8h12l2 8v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 13h5l1 2h4l1-2h5' };
+const FILE: Lien = { url: '/agent/queue', libelle: 'Mes dossiers', compteur: 'dossiers', icone: 'M4 13l2-8h12l2 8v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 13h5l1 2h4l1-2h5' };
 const PROCEDURES: Lien = { url: '/admin/procedures', libelle: 'Procédures', icone: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01' };
 const ORGANISATIONS: Lien = { url: '/admin/organisations', libelle: 'Organisations', icone: 'M4 21V8l8-4 8 4v13M2 21h20M9 21v-6h6v6M9 11h.01M15 11h.01' };
 const UTILISATEURS: Lien = { url: '/admin/utilisateurs', libelle: 'Utilisateurs', icone: 'M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20c0-2.5-1.5-4.5-4-5.5' };
 const MODELES: Lien = { url: '/admin/modeles-document', libelle: 'Modèles de documents', icone: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' };
 const NOTIFICATIONS: Lien = { url: '/admin/notifications', libelle: 'Notifications', icone: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8zM10 21a2 2 0 0 0 4 0' };
+const MES_NOTIFICATIONS: Lien = { ...NOTIFICATIONS, url: '/notifications', compteur: 'notifications' };
 const REFERENTIELS: Lien[] = [
   { url: '/admin/referentiels/types-operations', libelle: 'Types d\'opérations', icone: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8zM7 7h.01' },
   { url: '/admin/referentiels/types-documents', libelle: 'Types de documents', icone: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6' },
@@ -83,7 +85,7 @@ const REFERENTIELS: Lien[] = [
                  [routerLinkActiveOptions]="{ exact: !!l.exact }">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="l.icone" /></svg>
                 {{ l.libelle }}
-                @if (l.compteur && aTraiter() > 0) { <span class="compte" aria-hidden="true">{{ aTraiter() }}</span> }
+                @if (compte(l); as n) { <span class="compte" aria-hidden="true">{{ n }}</span> }
               </a>
             }
           }
@@ -113,6 +115,7 @@ export class LayoutComponent {
   auth = inject(AuthService);
   profil = inject(ProfilService);
   private file = inject(FileAttenteService);
+  private notifications = inject(MesNotificationsService);
 
   menuOuvert = signal(false);
   aTraiter = signal(0);
@@ -120,7 +123,7 @@ export class LayoutComponent {
   /** Les menus du rapport Deliacte, chapitre 2.1 : un par rôle, réunis si la personne en a plusieurs. */
   groupes = computed<Groupe[]>(() => {
     if (!this.auth.isAgent()) {
-      return [{ titre: '', liens: [{ ...TABLEAU, libelle: 'Accueil' }, MES_DOSSIERS, { ...CATALOGUE }] }];
+      return [{ titre: '', liens: [{ ...TABLEAU, libelle: 'Accueil' }, MES_DOSSIERS, { ...CATALOGUE }, MES_NOTIFICATIONS] }];
     }
     const superAdmin = this.auth.isSuperAdmin();
     const admin = this.profil.adminOrganisation();
@@ -150,8 +153,12 @@ export class LayoutComponent {
     });
   }
 
+  compte(l: Lien): number {
+    return l.compteur === 'dossiers' ? this.aTraiter() : l.compteur === 'notifications' ? this.notifications.nonLues() : 0;
+  }
+
   private compter(): void {
-    if (!this.auth.isAgent()) return;
+    if (!this.auth.isAgent()) { this.notifications.compter(); return; }
     this.file.lister().subscribe({ next: l => this.aTraiter.set(l?.length ?? 0), error: () => {} });
   }
 }

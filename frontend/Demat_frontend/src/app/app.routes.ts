@@ -47,6 +47,7 @@ export const routes: Routes = [
       { path: 'dashboard', loadComponent: () => import('./dashboard/dashboard.component').then(m => m.DashboardComponent) },
       { path: 'catalogue', loadComponent: () => import('./catalogue/catalogue.component').then(m => m.CatalogueComponent) },
       { path: 'catalogue/:code', loadComponent: () => import('./catalogue/procedure-detail.component').then(m => m.ProcedureDetailComponent) },
+      { path: 'notifications', loadComponent: () => import('./notifications/mes-notifications.component').then(m => m.MesNotificationsComponent) },
       { path: 'dossiers', loadComponent: () => import('./dossiers/dossiers.component').then(m => m.DossiersComponent) },
       { path: 'dossiers/nouveau', loadComponent: () => import('./dossiers/dossier-form.component').then(m => m.DossierFormComponent) },
       { path: 'dossiers/:reference', loadComponent: () => import('./dossiers/dossier-detail.component').then(m => m.DossierDetailComponent) },

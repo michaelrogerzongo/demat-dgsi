@@ -3,6 +3,8 @@ import { RouterLink } from '@angular/router';
 import { AdminProcedureService, messageErreur } from '../core/services/admin-procedure.service';
 import { ProfilService } from '../core/services/profil.service';
 import { ProcedureDto } from '../core/models/catalogue.model';
+import { listeDansAdresse, paginer } from '../shared/pagination';
+import { PaginationComponent } from '../shared/pagination.component';
 
 type Statut = 'BROUILLON' | 'PUBLIEE' | 'ARCHIVEE';
 const ONGLETS: { statut: Statut; libelle: string }[] = [
@@ -14,7 +16,7 @@ const ONGLETS: { statut: Statut; libelle: string }[] = [
 /** Administrateur d'organisation : ses procédures par statut. Manager : celles qu'il configure. */
 @Component({
   selector: 'app-procedures-admin',
-  imports: [RouterLink],
+  imports: [RouterLink, PaginationComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -29,7 +31,7 @@ const ONGLETS: { statut: Statut; libelle: string }[] = [
 
       <div class="tabs" role="group" aria-label="Filtrer par statut" style="margin-bottom:12px">
         @for (o of onglets; track o.statut) {
-          <button type="button" [attr.aria-pressed]="onglet() === o.statut" (click)="onglet.set(o.statut)">{{ o.libelle }} ({{ compter(o.statut) }})</button>
+          <button type="button" [attr.aria-pressed]="onglet() === o.statut" (click)="liste.aller(1, { statut: o.statut })">{{ o.libelle }} ({{ compter(o.statut) }})</button>
         }
       </div>
 
@@ -41,7 +43,7 @@ const ONGLETS: { statut: Statut; libelle: string }[] = [
             <table class="table">
               <thead><tr><th>Procédure</th><th>Organisation</th><th>Manager</th><th class="right">Actions</th></tr></thead>
               <tbody>
-                @for (p of visibles(); track p.id) {
+                @for (p of page().lignes; track p.id) {
                   <tr>
                     <td>
                       <strong>{{ p.libelle }}</strong><div class="faint mono">{{ p.code }}</div>
@@ -69,6 +71,7 @@ const ONGLETS: { statut: Statut; libelle: string }[] = [
               </tbody>
             </table>
           </div>
+          <app-pagination [position]="page()" nom="procédures" (aller)="liste.aller($event)" />
         }
       </div>
     </div>
@@ -78,19 +81,18 @@ export class ProceduresAdminComponent implements OnInit {
   private admin = inject(AdminProcedureService);
   profil = inject(ProfilService);
   onglets = ONGLETS;
-  onglet = signal<Statut>('BROUILLON');
+  liste = listeDansAdresse();
   procedures = signal<ProcedureDto[]>([]);
-  visibles = computed(() => this.procedures().filter(p => p.statut === this.onglet()));
+  /** L'onglet de l'adresse, sinon le premier qui contient quelque chose. */
+  onglet = computed<Statut>(() => ONGLETS.find(o => o.statut === this.liste.lire('statut'))?.statut
+    ?? ONGLETS.find(o => this.compter(o.statut) > 0)?.statut ?? 'BROUILLON');
+  page = computed(() => paginer(this.procedures().filter(p => p.statut === this.onglet()), this.liste.page()));
   erreur = signal('');
   erreurAction = signal('');
 
   ngOnInit(): void {
     this.admin.lister().subscribe({
-      next: data => {
-        this.procedures.set(data ?? []);
-        // Ouvre le premier onglet qui contient quelque chose.
-        this.onglet.set(ONGLETS.find(o => this.compter(o.statut) > 0)?.statut ?? 'BROUILLON');
-      },
+      next: data => this.procedures.set(data ?? []),
       error: e => this.erreur.set(messageErreur(e, 'La liste n\'a pas pu être chargée.'))
     });
   }

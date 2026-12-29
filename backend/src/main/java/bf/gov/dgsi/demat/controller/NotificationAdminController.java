@@ -1,6 +1,7 @@
 package bf.gov.dgsi.demat.controller;
 
 import bf.gov.dgsi.demat.dto.NotificationAdminDto;
+import bf.gov.dgsi.demat.dto.PageDto;
 import bf.gov.dgsi.demat.notification.Notification;
 import bf.gov.dgsi.demat.notification.repo.NotificationRepository;
 import bf.gov.dgsi.demat.service.NotificationEnvoiService;
@@ -12,7 +13,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -31,18 +31,13 @@ public class NotificationAdminController {
     }
 
     @GetMapping
-    public ResponseEntity<List<NotificationAdminDto>> lister(
-            @RequestParam(required = false) String statut,
-            @RequestParam(required = false) String type) {
-        List<Notification> list;
-        if (statut != null && !statut.isBlank()) {
-            list = repository.findByStatut(statut);
-        } else if (type != null && !type.isBlank()) {
-            list = repository.findByTypeNotificationAndCanal(type, "EMAIL");
-        } else {
-            list = repository.findAll();
-        }
-        return ResponseEntity.ok(list.stream().map(NotificationAdminController::toDto).toList());
+    public ResponseEntity<PageDto<NotificationAdminDto>> lister(
+            @RequestParam(defaultValue = "") String statut,
+            @RequestParam(defaultValue = "") String type,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int taille) {
+        return ResponseEntity.ok(PageDto.charger(
+                p -> repository.journal(statut, type, p), page, taille, NotificationAdminController::toDto));
     }
 
     @PostMapping("/envoyer")

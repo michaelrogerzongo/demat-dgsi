@@ -65,6 +65,10 @@ public class Notification {
     @Column(name = "erreur_message", columnDefinition = "TEXT")
     private String erreurMessage;
 
+    /** Quand le destinataire l'a lue dans l'application. Vide : pas encore. */
+    @Column(name = "lue_le")
+    private Instant lueLe;
+
     @Column(name = "date_creation", nullable = false, updatable = false)
     private Instant dateCreation = Instant.now();
 
@@ -127,6 +131,9 @@ public class Notification {
 
     public Instant getDateModification() { return dateModification; }
     public void setDateModification(Instant dateModification) { this.dateModification = dateModification; }
+
+    public Instant getLueLe() { return lueLe; }
+    public void setLueLe(Instant lueLe) { this.lueLe = lueLe; }
 
     public String getCreePar() { return creePar; }
     public void setCreePar(String creePar) { this.creePar = creePar; }

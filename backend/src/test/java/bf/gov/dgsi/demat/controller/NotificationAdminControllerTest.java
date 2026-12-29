@@ -1,6 +1,7 @@
 package bf.gov.dgsi.demat.controller;
 
 import bf.gov.dgsi.demat.dto.NotificationAdminDto;
+import bf.gov.dgsi.demat.dto.PageDto;
 import bf.gov.dgsi.demat.notification.Notification;
 import bf.gov.dgsi.demat.notification.repo.NotificationRepository;
 import bf.gov.dgsi.demat.service.NotificationEnvoiService;
@@ -9,7 +10,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.ResponseEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.time.Instant;
 import java.util.List;
@@ -47,45 +50,50 @@ class NotificationAdminControllerTest {
         return n;
     }
 
-    @Test
-    void listerSansFiltreRetourneTout() {
-        when(repository.findAll()).thenReturn(List.of(notif("EN_ATTENTE", "STATUT_DOSSIER"), notif("ENVOYEE", "STATUT_DOSSIER")));
-
-        ResponseEntity<List<NotificationAdminDto>> resp = controller.lister(null, null);
-
-        assertEquals(200, resp.getStatusCode().value());
-        assertEquals(2, resp.getBody().size());
+    private static Page<Notification> page(List<Notification> lignes, int index, int taille, long total) {
+        return new PageImpl<>(lignes, PageRequest.of(index, taille), total);
     }
 
     @Test
-    void listerFiltreParStatut() {
-        when(repository.findByStatut("EN_ATTENTE")).thenReturn(List.of(notif("EN_ATTENTE", "STATUT_DOSSIER")));
+    void listerSansFiltreRetourneLaPageEtSaPosition() {
+        when(repository.journal("", "", PageRequest.of(1, 10))).thenReturn(page(
+                List.of(notif("EN_ATTENTE", "STATUT_DOSSIER"), notif("ENVOYEE", "STATUT_DOSSIER")), 1, 10, 12));
 
-        ResponseEntity<List<NotificationAdminDto>> resp = controller.lister("EN_ATTENTE", null);
+        PageDto<NotificationAdminDto> p = controller.lister("", "", 2, 10).getBody();
 
-        assertEquals(1, resp.getBody().size());
-        assertEquals("EN_ATTENTE", resp.getBody().get(0).getStatut());
+        assertEquals(2, p.lignes().size());
+        assertEquals(List.of(2, 2, 11, 12), List.of(p.numero(), p.pages(), p.de(), p.a()));
+        assertEquals(12, p.total());
     }
 
     @Test
-    void listerFiltreParType() {
-        when(repository.findByTypeNotificationAndCanal("ESCALADE_OPERATION", "EMAIL"))
-                .thenReturn(List.of(notif("EN_ATTENTE", "ESCALADE_OPERATION")));
+    void listerCombineLesFiltres() {
+        when(repository.journal("EN_ATTENTE", "ESCALADE_OPERATION", PageRequest.of(0, 10)))
+                .thenReturn(page(List.of(notif("EN_ATTENTE", "ESCALADE_OPERATION")), 0, 10, 1));
 
-        ResponseEntity<List<NotificationAdminDto>> resp = controller.lister(null, "ESCALADE_OPERATION");
+        PageDto<NotificationAdminDto> p = controller.lister("EN_ATTENTE", "ESCALADE_OPERATION", 1, 10).getBody();
 
-        assertEquals(1, resp.getBody().size());
-        assertEquals("ESCALADE_OPERATION", resp.getBody().get(0).getTypeNotification());
+        assertEquals("EN_ATTENTE", p.lignes().get(0).getStatut());
+        assertEquals("ESCALADE_OPERATION", p.lignes().get(0).getTypeNotification());
     }
 
     @Test
-    void listerListeVideRetourneListeVide() {
-        when(repository.findAll()).thenReturn(List.of());
+    void unePageTropLoinRameneALaDerniere() {
+        when(repository.journal("", "", PageRequest.of(98, 10))).thenReturn(page(List.of(), 98, 10, 12));
+        when(repository.journal("", "", PageRequest.of(1, 10)))
+                .thenReturn(page(List.of(notif("ENVOYEE", "STATUT_DOSSIER")), 1, 10, 12));
 
-        ResponseEntity<List<NotificationAdminDto>> resp = controller.lister(null, null);
+        assertEquals(2, controller.lister("", "", 99, 10).getBody().numero());
+    }
 
-        assertEquals(200, resp.getStatusCode().value());
-        assertTrue(resp.getBody().isEmpty());
+    @Test
+    void listerListeVideEtTailleBornee() {
+        when(repository.journal("", "", PageRequest.of(0, 100))).thenReturn(page(List.of(), 0, 100, 0));
+
+        PageDto<NotificationAdminDto> p = controller.lister("", "", -5, 100000).getBody();
+
+        assertTrue(p.lignes().isEmpty());
+        assertEquals(List.of(1, 1, 0, 0), List.of(p.numero(), p.pages(), p.de(), p.a()));
     }
 
     @Test

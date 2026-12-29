@@ -6,11 +6,13 @@ import { DossierService } from '../core/services/dossier.service';
 import { DossierDto } from '../core/models/dossier.model';
 import { CatalogueService } from '../core/services/catalogue.service';
 import { DossiersListeComponent } from '../shared/dossiers-liste.component';
-import { filtrer, paginer, statutsPresents } from './filtre-dossiers';
+import { paginer } from '../shared/pagination';
+import { PaginationComponent } from '../shared/pagination.component';
+import { filtrer, statutsPresents } from './filtre-dossiers';
 
 @Component({
   selector: 'app-dossiers',
-  imports: [RouterLink, DossiersListeComponent],
+  imports: [RouterLink, DossiersListeComponent, PaginationComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -36,16 +38,7 @@ import { filtrer, paginer, statutsPresents } from './filtre-dossiers';
           <div class="empty">Chargement de vos dossiers…</div>
         } @else if (dossiers().length) {
           <app-dossiers-liste [dossiers]="page().lignes" [libelles]="libelles()" />
-          @if (page().pages > 1) {
-            <nav class="row-wrap card-pad" aria-label="Pages" style="justify-content:space-between;align-items:center;border-top:1px solid var(--line)">
-              <span class="muted" role="status">{{ page().de }} à {{ page().a }} sur {{ page().total }} dossiers</span>
-              <div class="row" style="align-items:center">
-                <button class="btn btn-secondary btn-sm" type="button" [disabled]="page().numero === 1" (click)="aller(statut(), page().numero - 1)">Précédent</button>
-                <span>Page {{ page().numero }} sur {{ page().pages }}</span>
-                <button class="btn btn-secondary btn-sm" type="button" [disabled]="page().numero === page().pages" (click)="aller(statut(), page().numero + 1)">Suivant</button>
-              </div>
-            </nav>
-          }
+          <app-pagination [position]="page()" nom="dossiers" (aller)="aller(statut(), $event)" />
         } @else {
           <div class="empty">
             <h3>Aucun dossier pour le moment</h3>
