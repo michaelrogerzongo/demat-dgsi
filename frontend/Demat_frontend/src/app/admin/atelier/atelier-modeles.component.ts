@@ -1,5 +1,6 @@
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
@@ -19,170 +20,150 @@ import { PanneauVariablesComponent } from './panneau-variables.component';
  */
 @Component({
   selector: 'app-atelier-modeles',
-  imports: [DatePipe, RouterLink, EditeurCollaboraComponent, PanneauVariablesComponent, CreationModeleComponent],
+  imports: [DatePipe, FormsModule, RouterLink, EditeurCollaboraComponent, PanneauVariablesComponent, CreationModeleComponent],
   styles: [`
-    .atelier { display: grid; grid-template-columns: 210px minmax(0, 1fr) 270px; gap: 16px; align-items: start; padding: 14px 20px 20px; }
-    .atelier.reduit { grid-template-columns: 40px minmax(0, 1fr) 270px; }
-    .atelier.reduit nav.colonne { overflow: visible; }
-    .entete { padding: 18px 20px 0; }
-    .entete h1 { font-size: 1.45rem; }
-    .entete p { margin-top: 2px; }
+    .atelier { max-width: 1600px; margin: 0 auto; padding: 18px 20px 20px; }
     /* Plein écran : l'atelier recouvre le menu de l'application. L'iframe n'est pas rechargée. */
     .plein { position: fixed; inset: 0; z-index: 40; background: var(--canvas); overflow-y: auto; }
-    .plein .entete { padding-top: 10px; }
-    .plein .entete p { display: none; }
-    .colonne { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
-    .entete-colonne { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .replier { font: inherit; font-size: 1rem; line-height: 1; width: 32px; height: 32px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--muted); cursor: pointer; }
-    .replier:hover { background: var(--sunken); color: var(--ink); }
-    .modeles { list-style: none; margin: 12px 0 16px; padding: 0; }
-    .modeles li + li { margin-top: 6px; }
-    .modele { display: block; width: 100%; text-align: left; font: inherit; cursor: pointer; padding: 10px 12px;
-              background: var(--surface); border: 1px solid var(--line); border-left: 4px solid transparent; border-radius: var(--r-sm); }
-    .modele:hover { background: var(--sunken); }
-    .modele.actif { border-left-color: var(--primary); background: var(--primary-soft); }
-    .modele strong { display: block; font-size: .9rem; font-weight: 600; color: var(--ink); }
-    .modele .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .87rem; color: var(--muted); margin-top: 3px; }
-    .document { min-width: 0; }
-    .titre h2 { font-size: 1.15rem; }
-    .titre p { color: var(--muted); font-size: .87rem; margin-top: 2px; }
-    .barre { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-bottom: 10px; }
-    .barre .row-wrap { gap: 8px; }
+    .plein .atelier { max-width: none; padding-top: 10px; }
+    .tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+    .tete h1 { font-size: 1.45rem; }
+    .tete .back { margin: 0 0 2px; }
+    .plein .tete .back { display: none; }
+
+    .commandes { margin-bottom: 16px; }
+    .ouvert { display: flex; align-items: center; gap: 14px; flex: 1 1 380px; min-width: 0; }
+    .word { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: var(--r-md); background: var(--info-soft); color: var(--info); font-size: 1.2rem; font-weight: 800; }
+    .choix { flex: 1; min-width: 0; max-width: 460px; }
+    .choix .input { font-weight: 650; }
+    .barre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 18px; }
+    .etat { flex: 1 1 200px; min-width: 0; color: var(--muted); font-size: .87rem; }
+    .etat strong { color: var(--amber); }
     .bascule { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
-    .bascule button { font: inherit; font-size: .87rem; font-weight: 550; padding: 8px 12px; border: 0; background: var(--surface); color: var(--muted); cursor: pointer; }
+    .bascule button { font: inherit; font-size: .88rem; font-weight: 650; min-height: 32px; padding: 5px 12px; border: 0; background: var(--surface); color: var(--muted); cursor: pointer; }
     .bascule button + button { border-left: 1px solid var(--line-strong); }
-    .bascule button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+    .bascule button[aria-pressed='true'] { background: var(--primary-soft); color: var(--primary); }
     .bascule button:disabled { cursor: not-allowed; opacity: .5; }
-    .editeur { height: calc(100vh - 150px); min-height: 640px; }
-    .plein .editeur { height: calc(100vh - 130px); }
+    .importer { cursor: pointer; }
+    .creation { max-width: 720px; margin-bottom: 16px; }
+    .alert { margin-bottom: 12px; }
+
+    .plan { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+    .document { min-width: 0; }
+    .variables { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; padding: 18px; }
+    .editeur { height: calc(100vh - 60px); min-height: 640px; }
+    .plein .editeur { height: calc(100vh - 210px); }
     .apercu { position: fixed; inset: 0; z-index: 50; background: rgba(23, 35, 26, .55); display: grid; place-items: center; padding: 24px; }
     .apercu .card { width: min(960px, 100%); height: min(90vh, 1100px); display: flex; flex-direction: column; overflow: hidden; }
     .apercu iframe { flex: 1; border: 0; width: 100%; background: var(--sunken); }
     @media (max-width: 1180px) {
-      .atelier, .atelier.reduit { grid-template-columns: minmax(0, 1fr); }
-      .colonne { position: static; max-height: none; }
+      .plan { grid-template-columns: minmax(0, 1fr); }
+      .variables { position: static; max-height: none; }
     }
-    @media (max-width: 720px) { .atelier, .entete { padding-left: 16px; padding-right: 16px; } }
+    @media (max-width: 720px) {
+      .atelier { padding: 16px; }
+      .barre { padding: 12px; }
+      .bascule { width: 100%; }
+      .bascule button { flex: 1; min-height: 42px; }
+      .etat { flex-basis: 100%; }
+      .barre > .btn { flex: 1 1 40%; }
+      .barre > .btn-primary { flex-basis: 100%; }
+      .outils .row-wrap, .outils .row-wrap > * { flex: 1 1 auto; }
+    }
   `],
   template: `
     <div [class.plein]="pleinEcran()">
-    <div class="entete">
-      <div class="page-head" style="margin-bottom:0">
+    <div class="atelier">
+      <div class="tete">
         <div>
+          <a class="back" [routerLink]="retour()">← {{ procedure() ? 'Retour à la procédure' : 'Modèles de documents' }}</a>
           <h1>Atelier des modèles</h1>
-          <p>Mise en page des documents officiels et placement des variables.</p>
         </div>
-        <div class="row-wrap">
-          @if (nomUtilisateur()) { <span class="faint">Connecté : <strong>{{ nomUtilisateur() }}</strong></span> }
-          <button class="btn btn-secondary btn-sm" type="button" [attr.aria-pressed]="pleinEcran()" (click)="pleinEcran.set(!pleinEcran())"
-                  [title]="pleinEcran() ? 'Revenir à l\\'affichage normal (Échap)' : 'Masquer le menu pour agrandir le document'">
-            {{ pleinEcran() ? 'Quitter le plein écran' : 'Plein écran' }}
-          </button>
-          <a class="btn btn-secondary btn-sm" [routerLink]="retour()">{{ procedure() ? 'Retour à la procédure' : 'Retour à la bibliothèque' }}</a>
-        </div>
+        <button class="btn btn-secondary btn-sm" type="button" [attr.aria-pressed]="pleinEcran()" (click)="pleinEcran.set(!pleinEcran())"
+                [title]="pleinEcran() ? 'Revenir à l\\'affichage normal (Échap)' : 'Masquer le menu pour agrandir le document'">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>{{ pleinEcran() ? 'Quitter le plein écran' : 'Plein écran' }}
+        </button>
       </div>
-    </div>
 
-    <div class="atelier" [class.reduit]="modelesReduits()">
-      <!-- Colonne de gauche : les modèles -->
-      <nav class="colonne" aria-labelledby="titre-modeles">
-        @if (modelesReduits()) {
-          <button class="replier" type="button" title="Afficher la liste des modèles" aria-label="Afficher la liste des modèles"
-                  [attr.aria-expanded]="false" (click)="modelesReduits.set(false)">›</button>
-          <h2 id="titre-modeles" class="fichier">Modèles</h2>
-        } @else {
-        <div class="entete-colonne">
-          <h2 id="titre-modeles" style="font-size:1rem">Modèles</h2>
-          <button class="replier" type="button" title="Replier la liste pour agrandir le document" aria-label="Replier la liste des modèles"
-                  [attr.aria-expanded]="true" (click)="modelesReduits.set(true)">‹</button>
+      <!-- Le modèle ouvert et ses commandes -->
+      <div class="card cadre commandes">
+        <div class="outils">
+          <div class="ouvert">
+            <span class="word" aria-hidden="true">W</span>
+            <div class="choix">
+              <select class="input" aria-label="Modèle ouvert" [ngModel]="selection()?.id ?? null" (ngModelChange)="choisirId($event)">
+                @if (!selection()) { <option [ngValue]="null">{{ chargement() ? 'Chargement…' : modeles().length ? 'Choisir un modèle' : 'Aucun modèle' }}</option> }
+                @for (m of modeles(); track m.id) { <option [ngValue]="m.id">{{ m.nom }}{{ precision(m) }}</option> }
+              </select>
+            </div>
+          </div>
+          <div class="row-wrap">
+            @if (organisationCreation()) {
+              <button class="btn btn-secondary btn-sm" type="button" [attr.aria-expanded]="creation()" (click)="creation.set(!creation())"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Créer un modèle</button>
+            }
+            @if (organisationImport()) {
+              <label class="btn btn-secondary btn-sm importer">
+                {{ import() ? 'Vérification…' : 'Importer un .docx' }}
+                <input class="fichier" type="file" accept=".docx" [disabled]="import()" (change)="importer($event)" />
+              </label>
+            }
+          </div>
         </div>
-        @if (organisationCreation()) {
-          <div style="margin-top:12px">
-            @if (creation()) {
-              <app-creation-modele [organisationId]="organisationCreation()!" [modeles]="modeles()" [procedure]="procedure()"
-                                   (cree)="apresCreation($event)" (lie)="apresLiaison($event)" (annule)="creation.set(false)" />
-            } @else {
-              <button class="btn btn-primary btn-sm btn-block" type="button" (click)="creation.set(true)">Créer le modèle</button>
+        @if (selection(); as m) {
+          <div class="barre">
+            <div class="bascule" role="group" aria-label="Mode d'ouverture">
+              <button type="button" [attr.aria-pressed]="session()?.mode === 'edition'" [disabled]="!!raisonEdition()"
+                      [title]="raisonEdition()" (click)="changerMode('edition')">Édition</button>
+              <button type="button" [attr.aria-pressed]="session()?.mode === 'lecture'" (click)="changerMode('lecture')">Lecture seule</button>
+            </div>
+            <div class="etat">
+              Version {{ m.numeroVersion ?? 1 }}, modifiée le {{ (m.dateModification ?? m.dateCreation) | date:'dd/MM/yyyy HH:mm' }}@if (m.modifiePar) { par {{ m.modifiePar }}}
+              @if (nonEnregistre()) { · <strong>Modifications non enregistrées</strong> }
+            </div>
+            @if (gerable()) {
+              <button class="btn btn-secondary btn-sm" type="button" [disabled]="occupe()" (click)="basculerVerrou()"
+                      [attr.aria-label]="m.verrouille ? 'Déverrouiller l\\'édition' : 'Verrouiller l\\'édition'">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg>{{ m.verrouille ? 'Déverrouiller' : 'Verrouiller' }}
+              </button>
+            }
+            <button class="btn btn-secondary btn-sm" type="button" [disabled]="occupe()" (click)="telechargerWord()">Télécharger</button>
+            <button class="btn btn-secondary btn-sm" type="button" [disabled]="occupe()" (click)="apercu()">Aperçu PDF</button>
+            @if (enEdition()) {
+              <button class="btn btn-primary btn-sm" type="button" [disabled]="etatEditeur() !== 'pret'" (click)="enregistrer()">Enregistrer</button>
             }
           </div>
         }
-        <ul class="modeles">
-          @for (m of modeles(); track m.id) {
-            <li>
-              <button type="button" class="modele" [class.actif]="m.id === selection()?.id"
-                      [attr.aria-current]="m.id === selection()?.id ? 'true' : null" (click)="choisir(m)">
-                <strong>{{ m.nom }}</strong>
-                <span class="meta">
-                  Version {{ m.numeroVersion ?? 1 }}
-                  @if (m.verrouille) { <span class="badge badge-warning">Verrouillé</span> }
-                  @if (m.id === modeleProcedure()) { <span class="badge badge-success">Cette procédure</span> }
-                  @else if ((m.nombreProcedures ?? 0) > 1) { <span class="badge badge-info">Partagé</span> }
-                  @else if (m.nombreProcedures) { <span class="badge badge-info">Utilisé</span> }
-                </span>
-              </button>
-            </li>
-          } @empty {
-            @if (!chargement()) { <li class="faint">Aucun modèle. Importez un fichier Word pour commencer.</li> }
-          }
-        </ul>
-        @if (organisationImport()) {
-          <label class="btn btn-secondary btn-sm btn-block" style="cursor:pointer">
-            {{ import() ? 'Vérification…' : 'Importer un .docx' }}
-            <input class="fichier" type="file" accept=".docx" [disabled]="import()" (change)="importer($event)" />
-          </label>
-        }
-        }
-      </nav>
+      </div>
 
-      <!-- Colonne du centre : le document -->
-      <section class="document">
+      @if (creation() && organisationCreation()) {
+        <div class="creation">
+          <app-creation-modele [organisationId]="organisationCreation()!" [modeles]="modeles()" [procedure]="procedure()"
+                               (cree)="apresCreation($event)" (lie)="apresLiaison($event)" (annule)="creation.set(false)" />
+        </div>
+      }
+
+      <div class="plan">
+      <section class="document" aria-label="Document">
         @if (selection(); as m) {
-          <div class="barre">
-            <div class="titre">
-              <h2>{{ m.nom }}</h2>
-              <p>
-                Version {{ m.numeroVersion ?? 1 }}, modifiée le {{ (m.dateModification ?? m.dateCreation) | date:'dd/MM/yyyy HH:mm' }}@if (m.modifiePar) { par {{ m.modifiePar }}}
-                @if (nonEnregistre()) { · <strong style="color:var(--amber)">Modifications non enregistrées</strong> }
-              </p>
-            </div>
-            <div class="row-wrap">
-              <div class="bascule" role="group" aria-label="Mode d'ouverture">
-                <button type="button" [attr.aria-pressed]="session()?.mode === 'edition'" [disabled]="!!raisonEdition()"
-                        [title]="raisonEdition()" (click)="changerMode('edition')">Édition</button>
-                <button type="button" [attr.aria-pressed]="session()?.mode === 'lecture'" (click)="changerMode('lecture')">Lecture seule</button>
-              </div>
-              @if (enEdition()) {
-                <button class="btn btn-primary btn-sm" type="button" [disabled]="etatEditeur() !== 'pret'" (click)="enregistrer()">Enregistrer</button>
-              }
-              <button class="btn btn-secondary btn-sm" type="button" [disabled]="occupe()" (click)="apercu()">Aperçu PDF</button>
-              @if (gerable()) {
-                <button class="btn btn-secondary btn-sm" type="button" [disabled]="occupe()" (click)="basculerVerrou()">
-                  {{ m.verrouille ? 'Déverrouiller l\\'édition' : 'Verrouiller l\\'édition' }}
-                </button>
-              }
-              <button class="btn btn-secondary btn-sm" type="button" [disabled]="occupe()" (click)="telechargerWord()">Télécharger</button>
-            </div>
-          </div>
-
           @if (m.verrouille) {
-            <div class="alert alert-warning" role="status" style="margin-bottom:12px">
+            <div class="alert alert-warning" role="status">
               <strong>Édition verrouillée</strong>@if (m.verrouilleLe) { le {{ m.verrouilleLe | date:'dd/MM/yyyy HH:mm' }}}@if (m.verrouillePar) { par {{ m.verrouillePar }}}.
               On ne peut plus écrire dans le fichier ni y placer de variables.
             </div>
           } @else if (session()?.mode === 'lecture') {
-            <div class="alert alert-info" role="status" style="margin-bottom:12px">
+            <div class="alert alert-info" role="status">
               Lecture seule. {{ session()?.raison ?? 'Le document ne peut pas être modifié dans cette session.' }}
             </div>
           }
           @if (analyse()?.inconnues?.length) {
-            <div class="alert alert-error" role="status" style="margin-bottom:12px">
+            <div class="alert alert-error" role="status">
               {{ analyse()!.inconnues.length === 1 ? 'Une variable est inconnue et ne sera pas remplie'
                  : analyse()!.inconnues.length + ' variables sont inconnues et ne seront pas remplies' }} (voir « Dans ce modèle »).
             </div>
           }
         }
-        @if (message()) { <div class="alert alert-info" role="status" style="margin-bottom:12px">{{ message() }}</div> }
-        @if (erreur()) { <div class="alert alert-error" role="alert" style="margin-bottom:12px">{{ erreur() }}</div> }
+        @if (message()) { <div class="alert alert-info" role="status">{{ message() }}</div> }
+        @if (erreur()) { <div class="alert alert-error" role="alert">{{ erreur() }}</div> }
 
         <div class="editeur">
           <app-editeur-collabora [session]="session()" [glisserActif]="glisserEnCours()"
@@ -192,11 +173,12 @@ import { PanneauVariablesComponent } from './panneau-variables.component';
       </section>
 
       <!-- Colonne de droite : les variables -->
-      <aside class="colonne card card-pad">
+      <aside class="variables card">
         <app-panneau-variables [groupes]="groupes()" [analyse]="analyse()" [actif]="insertionActive()"
                                [raisonInactif]="raisonInactif()" [sansVariables]="sansVariables()"
                                (inserer)="inserer($event)" (glisser)="glisserEnCours.set($event)" />
       </aside>
+      </div>
     </div>
     </div>
 
@@ -242,13 +224,10 @@ export class AtelierModelesComponent implements OnInit, OnDestroy {
   readonly apercuUrl = signal<SafeResourceUrl | null>(null);
   /** L'atelier recouvre le menu de l'application, pour agrandir le document. */
   readonly pleinEcran = signal(false);
-  /** La colonne « Modèles » est repliée, pour agrandir le document. */
-  readonly modelesReduits = signal(false);
   private urlBlob: string | null = null;
   private apercuApresEnregistrement = false;
   private organisationParametre = signal<string | null>(null);
 
-  readonly nomUtilisateur = computed(() => this.profil.moi()?.nom ?? '');
   /** Organisations où je gère les modèles. */
   private mesOrganisations = computed(() => [...new Set(this.profil.affectations()
     .filter(a => ['ADMIN_ORGANISATION', 'RESPONSABLE_PROCEDURE'].includes(a.profilCode)).map(a => a.organisationId))]);
@@ -322,6 +301,17 @@ export class AtelierModelesComponent implements OnInit, OnDestroy {
       this.service.variables(m.id, this.procedure()).subscribe({ next: g => this.groupes.set(g), error: () => this.groupes.set([]) });
     }
     this.ouvrir(m);
+  }
+
+  choisirId(id: string | null): void {
+    const m = this.modeles().find(x => x.id === id);
+    if (m) this.choisir(m);
+  }
+
+  /** Ce qui distingue un modèle dans la liste. */
+  precision(m: ModeleDocument): string {
+    return (m.id === this.modeleProcedure() ? ' · cette procédure' : (m.nombreProcedures ?? 0) > 1 ? ' · partagé' : m.nombreProcedures ? ' · utilisé' : '')
+      + (m.verrouille ? ' · verrouillé' : '');
   }
 
   changerMode(mode: ModeEdition): void {
