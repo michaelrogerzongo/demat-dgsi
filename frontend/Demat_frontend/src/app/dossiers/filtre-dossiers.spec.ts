@@ -1,6 +1,7 @@
 import { DossierDto } from '../core/models/dossier.model';
 import { etapeDossier } from '../core/etat';
-import { chercher, filtrer, paginer, statutsPresents } from './filtre-dossiers';
+import { paginer } from '../shared/pagination';
+import { chercher, filtrer, statutsPresents } from './filtre-dossiers';
 
 const dossier = (reference: string, statut: string, dateDerniereModification: string) =>
   ({ reference, statut, dateDerniereModification } as DossierDto);

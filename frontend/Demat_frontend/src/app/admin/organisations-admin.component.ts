@@ -4,10 +4,12 @@ import { AdminOrganisationService } from '../core/services/admin-organisation.se
 import { AdminUtilisateurService } from '../core/services/admin-utilisateur.service';
 import { messageErreur } from '../core/services/admin-procedure.service';
 import { OrganisationVue } from '../core/models/organisation.model';
+import { listeDansAdresse, paginer } from '../shared/pagination';
+import { PaginationComponent } from '../shared/pagination.component';
 
 @Component({
   selector: 'app-organisations-admin',
-  imports: [RouterLink],
+  imports: [RouterLink, PaginationComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -35,7 +37,7 @@ import { OrganisationVue } from '../core/models/organisation.model';
                 <tr><th>Organisation</th><th>Rattachée à</th><th>Administrateurs</th><th>État</th><th class="right">Actions</th></tr>
               </thead>
               <tbody>
-                @for (l of lignes(); track l.o.id) {
+                @for (l of page().lignes; track l.o.id) {
                   <tr>
                     <td [style.padding-left.px]="22 + l.niveau * 24">
                       @if (l.niveau > 0) { <span class="faint" aria-hidden="true">↳ </span> }<strong>{{ l.o.nom }}</strong>
@@ -58,6 +60,7 @@ import { OrganisationVue } from '../core/models/organisation.model';
               </tbody>
             </table>
           </div>
+          <app-pagination [position]="page()" nom="organisations" (aller)="liste.aller($event)" />
         }
       </div>
     </div>
@@ -83,6 +86,8 @@ export class OrganisationsAdminComponent implements OnInit {
     parcourir(this.arborescence(), 0);
     return out;
   });
+  liste = listeDansAdresse();
+  page = computed(() => paginer(this.lignes(), this.liste.page()));
   erreur = signal('');
   erreurAction = signal('');
   message = signal('');

@@ -5,6 +5,7 @@ import { CatalogueService } from '../core/services/catalogue.service';
 import { DossierService } from '../core/services/dossier.service';
 import { FileAttenteService } from '../core/services/file-attente.service';
 import { TableauDeBordService } from '../core/services/tableau-de-bord.service';
+import { MaNotification, MesNotificationsService } from '../core/services/mes-notifications.service';
 import { ProfilService } from '../core/services/profil.service';
 import { ProcedureDto } from '../core/models/catalogue.model';
 import { DossierDto } from '../core/models/dossier.model';
@@ -12,6 +13,7 @@ import { TableauDeBord } from '../core/models/tableau-de-bord.model';
 import { LigneFileAttente, parUrgence } from '../core/models/file-attente.model';
 import { DelaiBadgeComponent } from '../shared/delai-badge.component';
 import { DossiersListeComponent } from '../shared/dossiers-liste.component';
+import { NotificationsListeComponent } from '../notifications/notifications-liste.component';
 import { DemarcheCarteComponent } from '../shared/demarche-carte.component';
 import { PilotageComponent } from './pilotage.component';
 import { ChiffreComponent } from './chiffre.component';
@@ -20,7 +22,7 @@ import { GraphiqueJoursComponent } from './graphique-jours.component';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [RouterLink, DelaiBadgeComponent, DossiersListeComponent, DemarcheCarteComponent, PilotageComponent, ChiffreComponent, GraphiqueEtatsComponent, GraphiqueJoursComponent],
+  imports: [RouterLink, DelaiBadgeComponent, DossiersListeComponent, DemarcheCarteComponent, NotificationsListeComponent, PilotageComponent, ChiffreComponent, GraphiqueEtatsComponent, GraphiqueJoursComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -122,6 +124,12 @@ import { GraphiqueJoursComponent } from './graphique-jours.component';
             }
           </div>
         }
+        @if (nouvelles().length) {
+          <div class="card section">
+            <div class="card-head"><h2>{{ notifications.nonLues() > 1 ? notifications.nonLues() + ' nouvelles notifications' : 'Une nouvelle notification' }}</h2><a routerLink="/notifications">Toutes mes notifications</a></div>
+            <app-notifications-liste [notifications]="nouvelles()" />
+          </div>
+        }
         @if (dossiers().length) {
           <div class="figures figures-ligne section">
             <app-chiffre class="card" icone="dossier" ton="bleu" [valeur]="enTraitement()" libelle="En cours de traitement" />
@@ -168,6 +176,10 @@ export class DashboardComponent implements OnInit {
   private service = inject(DossierService);
   private fileAttente = inject(FileAttenteService);
 
+  notifications = inject(MesNotificationsService);
+  /** Les dernières non lues, montrées dès la connexion. */
+  nouvelles = signal<MaNotification[]>([]);
+
   procedures = signal<ProcedureDto[]>([]);
   dossiers = signal<DossierDto[]>([]);
   file = signal<LigneFileAttente[]>([]);
@@ -199,6 +211,7 @@ export class DashboardComponent implements OnInit {
     } else {
       this.charger();
       this.chargerDossiers();
+      this.notifications.lister(1, true, 3).subscribe({ next: p => this.nouvelles.set(p?.lignes ?? []), error: () => {} });
     }
   }
 

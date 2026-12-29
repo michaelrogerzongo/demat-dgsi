@@ -1,13 +1,15 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AdminUtilisateurService } from '../core/services/admin-utilisateur.service';
 import { AuthService } from '../core/services/auth.service';
 import { messageErreur } from '../core/services/admin-procedure.service';
-import { TypeUtilisateur, UtilisateurVue } from '../core/models/utilisateur.model';
+import { UtilisateurVue } from '../core/models/utilisateur.model';
+import { listeDansAdresse, paginer } from '../shared/pagination';
+import { PaginationComponent } from '../shared/pagination.component';
 
 @Component({
   selector: 'app-utilisateurs-admin',
-  imports: [RouterLink],
+  imports: [RouterLink, PaginationComponent],
   template: `
     <div class="page">
       <div class="page-head">
@@ -19,9 +21,9 @@ import { TypeUtilisateur, UtilisateurVue } from '../core/models/utilisateur.mode
 
       @if (auth.isSuperAdmin()) {
       <div class="tabs" role="group" aria-label="Filtrer les utilisateurs" style="margin-bottom:12px">
-        <button type="button" [attr.aria-pressed]="filtre() === ''" (click)="changerFiltre('')">Tous</button>
-        <button type="button" [attr.aria-pressed]="filtre() === 'AGENT'" (click)="changerFiltre('AGENT')">Agents</button>
-        <button type="button" [attr.aria-pressed]="filtre() === 'CITOYEN'" (click)="changerFiltre('CITOYEN')">Citoyens</button>
+        <button type="button" [attr.aria-pressed]="filtre() === ''" (click)="liste.aller(1, { type: '' })">Tous</button>
+        <button type="button" [attr.aria-pressed]="filtre() === 'AGENT'" (click)="liste.aller(1, { type: 'AGENT' })">Agents</button>
+        <button type="button" [attr.aria-pressed]="filtre() === 'CITOYEN'" (click)="liste.aller(1, { type: 'CITOYEN' })">Citoyens</button>
       </div>
       }
 
@@ -45,7 +47,7 @@ import { TypeUtilisateur, UtilisateurVue } from '../core/models/utilisateur.mode
                 </tr>
               </thead>
               <tbody>
-                @for (u of utilisateurs(); track u.id) {
+                @for (u of page().lignes; track u.id) {
                   <tr>
                     <td>{{ u.nom }}</td>
                     <td>{{ u.email ?? '—' }}</td>
@@ -83,6 +85,7 @@ import { TypeUtilisateur, UtilisateurVue } from '../core/models/utilisateur.mode
               </tbody>
             </table>
           </div>
+          <app-pagination [position]="page()" nom="utilisateurs" (aller)="liste.aller($event)" />
         }
       </div>
     </div>
@@ -92,7 +95,16 @@ export class UtilisateursAdminComponent implements OnInit {
   private admin = inject(AdminUtilisateurService);
   auth = inject(AuthService);
   utilisateurs = signal<UtilisateurVue[]>([]);
-  filtre = signal<TypeUtilisateur | ''>('');
+  liste = listeDansAdresse();
+  filtre = computed(() => {
+    const type = this.liste.lire('type');
+    return type === 'AGENT' || type === 'CITOYEN' ? type : '';
+  });
+  page = computed(() => paginer(
+    this.utilisateurs()
+      .filter(u => !this.filtre() || u.typeUtilisateur === this.filtre())
+      .sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || a.id.localeCompare(b.id)),
+    this.liste.page()));
   erreur = signal('');
   erreurAction = signal('');
   message = signal('');
@@ -103,16 +115,10 @@ export class UtilisateursAdminComponent implements OnInit {
   }
 
   charger(): void {
-    const type = this.filtre() || undefined;
-    this.admin.lister(type).subscribe({
+    this.admin.lister().subscribe({
       next: data => { this.utilisateurs.set(data ?? []); this.erreur.set(''); },
       error: e => this.erreur.set(messageErreur(e, 'La liste n\'a pas pu être chargée.'))
     });
-  }
-
-  changerFiltre(v: TypeUtilisateur | ''): void {
-    this.filtre.set(v);
-    this.charger();
   }
 
   /** Même règle que le serveur : pas soi-même, et pour un administrateur, les agents de son organisation. */

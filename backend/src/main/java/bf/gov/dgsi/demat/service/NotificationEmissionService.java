@@ -146,9 +146,9 @@ public class NotificationEmissionService {
         n.setDestinataireEmail(dossier.getUsagerEmail());
         n.setTypeNotification("ACTE_DELIVRE");
         n.setCanal(CANAL);
-        n.setSujet("Votre document est pret : dossier " + dossier.getReference());
-        n.setCorps(String.format("Votre document \u00ab %s \u00bb est pret (reference %s). "
-                        + "Connectez-vous et ouvrez le dossier %s pour le telecharger.",
+        n.setSujet("Votre document est prêt : dossier " + dossier.getReference());
+        n.setCorps(String.format("Votre document \u00ab %s \u00bb est prêt (référence %s). "
+                        + "Connectez-vous et ouvrez le dossier %s pour le télécharger.",
                 acte.getLibelle(), acte.getReference(), dossier.getReference()));
         n.setPriorite(0);
         n.setStatut(STATUT_INITIAL);
@@ -169,7 +169,7 @@ public class NotificationEmissionService {
 
     private static String composerSujet(Dossier d) {
         String ref = d.getReference() == null ? "" : " " + d.getReference();
-        return "Mise a jour de votre dossier" + ref;
+        return "Mise à jour de votre dossier" + ref;
     }
 
     private static String composerCorps(Dossier d, StatutDossier ancien,
@@ -177,25 +177,25 @@ public class NotificationEmissionService {
         String ref = d.getReference() == null ? "" : d.getReference();
         return switch (nouveau) {
             case SOUMIS -> String.format(
-                    "Votre demande %s a ete recue. Code de suivi : %s",
+                    "Votre demande %s a été reçue. Code de suivi : %s",
                     ref, d.getCodeSuivi() == null ? "(non disponible)" : d.getCodeSuivi());
             case EN_COURS -> ancien == StatutDossier.EN_ATTENTE_COMPLEMENT
-                    ? String.format("Votre complement pour le dossier %s a bien ete recu.", ref)
+                    ? String.format("Votre complément pour le dossier %s a bien été reçu.", ref)
                     : String.format("Votre dossier %s est en cours de traitement.", ref);
             case EN_ATTENTE_COMPLEMENT -> String.format(
-                    "Votre dossier %s est en attente de complement.%s",
+                    "Votre dossier %s est en attente de complément.%s",
                     ref,
                     (commentaire == null || commentaire.isBlank())
                             ? ""
                             : " Message : " + commentaire.trim());
-            case ACCEPTE -> String.format("Votre demande %s a ete acceptee.", ref);
+            case ACCEPTE -> String.format("Votre demande %s a été acceptée.", ref);
             case REFUSE -> String.format(
-                    "Votre demande %s a ete refusee.%s",
+                    "Votre demande %s a été refusée.%s",
                     ref,
                     (commentaire == null || commentaire.isBlank())
                             ? ""
                             : " Motif : " + commentaire.trim());
-            case ANNULE -> String.format("Votre demande %s a ete retiree.", ref);
+            case ANNULE -> String.format("Votre demande %s a été retirée.", ref);
             default -> String.format(
                     "Le statut de votre dossier %s est maintenant : %s.", ref, nouveau);
         };
