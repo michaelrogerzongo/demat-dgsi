@@ -168,6 +168,31 @@ class HabilitationServiceTest {
     }
 
     @Test
+    void lUsagerCorrigeAvantLeDepotOuPendantUnComplement() {
+        for (StatutDossier statut : StatutDossier.values()) {
+            dossier.setStatut(statut);
+            if (statut == StatutDossier.BROUILLON || statut == StatutDossier.EN_ATTENTE_COMPLEMENT) {
+                assertDoesNotThrow(() -> service.exigerCorrectionOuverte(dossier, "citoyen"));
+            } else {
+                assertThrows(HabilitationException.class, () -> service.exigerCorrectionOuverte(dossier, "citoyen"));
+            }
+            // La règle ne concerne que l'usager : l'agent est contrôlé par exigerEcriture.
+            assertDoesNotThrow(() -> service.exigerCorrectionOuverte(dossier, awaId));
+        }
+    }
+
+    @Test
+    void lUsagerNeRemplitPasLesChampsDesAgents() {
+        verification.setTypeOperation("VALIDATION");
+        assertThrows(HabilitationException.class,
+                () -> service.exigerChampsUsager(dossier, verification, "citoyen"));
+        assertDoesNotThrow(() -> service.exigerChampsUsager(dossier, verification, awaId));
+        Operation saisie = new Operation();
+        saisie.setTypeOperation("SAISIE");
+        assertDoesNotThrow(() -> service.exigerChampsUsager(dossier, saisie, "citoyen"));
+    }
+
+    @Test
     void leProfilVautPourLOrganisationEtSesFilles() {
         assertFalse(service.possedeProfil(awa.getId(), dgsi, Profil.INTERVENANT));
         affecter(Profil.INTERVENANT, ministere);
