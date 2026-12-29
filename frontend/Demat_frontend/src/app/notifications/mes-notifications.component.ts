@@ -42,10 +42,6 @@ import { NotificationsListeComponent } from './notifications-liste.component';
         }
       </div>
     </div>
-  `,
-  styles: `
-    .cadre { border-top: 4px solid var(--primary); box-shadow: 0 1px 2px rgba(0,38,0,.05), 0 10px 28px rgba(0,38,0,.07); }
-    .outils { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 12px 18px; background: var(--primary-soft); border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
   `
 })
 export class MesNotificationsComponent {

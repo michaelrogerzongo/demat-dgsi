@@ -3,52 +3,61 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AdminModeleDocumentService, telecharger } from '../core/services/admin-modele-document.service';
 import { AdminProcedureService, messageErreur, ModeleActe } from '../core/services/admin-procedure.service';
+import { TitreBlocComponent } from '../shared/titre-bloc.component';
 import { CreationModeleComponent } from './atelier/creation-modele.component';
 
 /** Le document remis au citoyen à la fin de la procédure : un modèle Word choisi dans la liste, ou un texte simple. */
 @Component({
   selector: 'app-modele-acte',
-  imports: [FormsModule, RouterLink, CreationModeleComponent],
+  imports: [FormsModule, RouterLink, TitreBlocComponent, CreationModeleComponent],
   template: `
     @if (modele(); as m) {
-      <section class="card card-pad stack" style="margin-bottom:22px">
-        <div>
-          <h2>Document délivré</h2>
-          <p class="muted">Quand toutes les opérations sont validées, il est rempli avec les informations du citoyen, qui peut aussitôt le télécharger en PDF.</p>
+      <section class="card card-pad stack section">
+        <div class="tete">
+          <h2 appTitre="acte">Document délivré</h2>
+          <a routerLink="/admin/modeles-document">Tous les modèles</a>
         </div>
-        <label class="row" style="gap:10px;align-items:center">
+        <label class="choix" [class.actif]="delivre()">
           <input type="checkbox" [(ngModel)]="delivre" [disabled]="!modifiable()" />
-          <span>Cette procédure délivre un document</span>
+          <span><strong>Cette procédure délivre un document</strong>
+            <span class="faint">Quand toutes les opérations sont validées, il est rempli avec les informations du citoyen, qui peut aussitôt le télécharger en PDF.</span></span>
         </label>
 
         @if (delivre()) {
-          @if (modeleActuel(); as nom) {
-            <div class="alert alert-info">Modèle Word de cette procédure : <strong>{{ nom }}</strong></div>
-          } @else if (!m.texte) {
+          @if (!modeleId() && !m.texte) {
             <div class="alert alert-warning"><strong>Aucun modèle Word pour cette procédure.</strong> Créez-le ou importez-le ci-dessous. Sinon, l'acte contiendra seulement un texte standard et, sans opération de type « Délivrance », le manager devra le délivrer lui-même.</div>
           }
           <div class="field">
-            <span style="font-weight:600">Modèle de document</span>
-            <div class="row-wrap" style="margin-top:6px">
-              @if (modifiable() && organisationId()) {
-                <button class="btn btn-primary btn-sm" type="button" [disabled]="creation() || chargement()" (click)="creation.set(true)">
-                  {{ modeleId() ? 'Créer un nouveau modèle' : 'Créer le modèle' }}
+            <h3>Modèle Word</h3>
+            @if (modeleId(); as id) {
+              <div class="modele">
+                <span class="word" aria-hidden="true">W</span>
+                <div class="objet">
+                  <strong>{{ modeleActuel() ?? 'Modèle Word' }}</strong>
+                  <div class="faint">Utilisé par cette procédure</div>
+                </div>
+                <div class="gestes">
+                  <a class="btn btn-primary btn-sm" routerLink="/admin/atelier-modeles"
+                     [queryParams]="{ modele: id, procedure: code(), organisation: organisationId() }">Ouvrir dans l'atelier</a>
+                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="envoi()" (click)="apercu(id)">Aperçu PDF</button>
+                  @if (modifiable()) {
+                    <button class="btn btn-danger btn-sm retirer" type="button" [disabled]="envoi() || chargement()" (click)="choisir(null)">Ne plus utiliser</button>
+                  }
+                </div>
+              </div>
+            }
+            @if (modifiable() && organisationId()) {
+              <div class="row-wrap remplacer">
+                @if (modeleId()) { <span class="muted">Remplacer par :</span> }
+                <button class="btn btn-sm" [class]="modeleId() ? 'btn-secondary' : 'btn-primary'" type="button" [disabled]="creation() || chargement()" (click)="creation.set(true)">
+                  {{ modeleId() ? 'Un nouveau modèle' : 'Créer le modèle' }}
                 </button>
-                <label class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0">
-                  {{ chargement() ? 'Vérification du modèle…' : 'Importer un fichier Word' }}
+                <label class="btn btn-secondary btn-sm importer">
+                  {{ chargement() ? 'Vérification du modèle…' : modeleId() ? 'Un fichier Word' : 'Importer un fichier Word' }}
                   <input type="file" class="fichier" accept=".docx" [disabled]="chargement()" (change)="charger($event)" />
                 </label>
-              }
-              @if (modeleId(); as id) {
-                <a class="btn btn-secondary btn-sm" routerLink="/admin/atelier-modeles"
-                   [queryParams]="{ modele: id, procedure: code(), organisation: organisationId() }">Ouvrir dans l'atelier</a>
-                <button class="btn btn-secondary btn-sm" type="button" [disabled]="envoi()" (click)="apercu(id)">Télécharger l'aperçu PDF</button>
-                @if (modifiable()) {
-                  <button class="btn btn-secondary btn-sm" type="button" [disabled]="envoi() || chargement()" (click)="choisir(null)">Ne plus utiliser de modèle Word</button>
-                }
-              }
-              <a class="btn btn-secondary btn-sm" routerLink="/admin/modeles-document">Tous les modèles</a>
-            </div>
+              </div>
+            }
             @if (modifiable()) {
               <div class="hint">Le modèle créé ou importé est propre à cette procédure et lui est lié tout de suite.
                 Ouvrez-le dans l'atelier pour y insérer les champs de la procédure : il doit en contenir au moins un pour que la procédure puisse être activée.</div>
@@ -68,7 +77,7 @@ import { CreationModeleComponent } from './atelier/creation-modele.component';
           </div>
 
           <details>
-            <summary style="cursor:pointer;font-weight:600">Codes à écrire dans le modèle Word</summary>
+            <summary>Codes à écrire dans le modèle Word</summary>
             <p class="muted" style="margin:8px 0">Écrivez ces codes avec leurs accolades aux endroits à remplir. L'écriture {{ '$' + '{CODE}' }} des anciens modèles marche aussi.</p>
             <div class="table-wrap">
               <table class="table">
@@ -102,11 +111,35 @@ import { CreationModeleComponent } from './atelier/creation-modele.component';
         @if (erreur()) { <div class="alert alert-error" role="alert">{{ erreur() }}</div> }
         @if (message()) { <div class="alert alert-info" role="status">{{ message() }}</div> }
         @if (modifiable()) {
-          <div><button class="btn btn-primary" type="button" [disabled]="envoi() || chargement()" (click)="enregistrer()">Enregistrer le document</button></div>
+          <div class="pied"><button class="btn btn-primary" type="button" [disabled]="envoi() || chargement()" (click)="enregistrer()">Enregistrer le document</button></div>
         }
       </section>
     } @else if (erreur()) {
       <div class="alert alert-error" role="alert" style="margin-bottom:22px">{{ erreur() }}</div>
+    }
+  `,
+  styles: `
+    .tete { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 12px; }
+    .tete a { font-weight: 600; line-height: 30px; }
+    .tete + .choix { margin-top: 0; }
+    .choix { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken); cursor: pointer; }
+    .choix.actif { border-color: var(--primary); background: var(--primary-soft); }
+    .choix input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--primary); }
+    .choix strong, .choix .faint { display: block; }
+    h3 { margin-bottom: 8px; font-size: 1rem; }
+    .modele { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 12px 14px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); }
+    .word { display: grid; place-items: center; width: 42px; height: 42px; border-radius: var(--r-md); background: var(--info-soft); color: var(--info); font-size: 1.2rem; font-weight: 800; }
+    .objet { min-width: 0; overflow-wrap: anywhere; }
+    .gestes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+    .retirer { margin-left: auto; }
+    .remplacer { gap: 8px; margin-top: 12px; }
+    .field .importer { display: inline-flex; margin: 0; font-size: .88rem; cursor: pointer; }
+    summary { cursor: pointer; font-weight: 600; }
+    .pied { padding-top: 16px; border-top: 1px solid var(--line); }
+    @media (max-width: 720px) {
+      .gestes a { flex-basis: 100%; }
+      .remplacer .muted { flex-basis: 100%; }
+      .pied .btn { width: 100%; }
     }
   `
 })

@@ -28,7 +28,7 @@ import { chercher, filtrer, statutsPresents } from './filtre-dossiers';
             <button type="button" [attr.aria-pressed]="statut() === s.code" (click)="aller(s.code, 1)">{{ s.libelle }} <span class="nombre">{{ s.nombre }}</span></button>
           }
         </div>
-        <label class="recherche">
+        <label class="champ-recherche">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg>
           <input #mots class="input" type="search" placeholder="Démarche ou numéro" aria-label="Rechercher un dossier" [value]="recherche()" (input)="rechercher(mots.value)" />
         </label>
@@ -60,17 +60,6 @@ import { chercher, filtrer, statutsPresents } from './filtre-dossiers';
         }
       </div>
     </div>
-  `,
-  styles: `
-    .cadre { border-top: 4px solid var(--primary); box-shadow: 0 1px 2px rgba(0,38,0,.05), 0 10px 28px rgba(0,38,0,.07); }
-    .outils { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 12px 18px; background: var(--primary-soft); border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
-    .recherche { position: relative; flex: 0 1 260px; }
-    .recherche svg { position: absolute; left: 11px; top: 50%; margin-top: -8px; color: var(--muted); pointer-events: none; }
-    .recherche .input { padding-left: 35px; }
-    @media (max-width: 720px) {
-      .outils { padding: 12px; }
-      .recherche { flex-basis: 100%; }
-    }
   `
 })
 export class DossiersComponent implements OnInit {

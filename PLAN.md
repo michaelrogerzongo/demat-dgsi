@@ -149,3 +149,5 @@ Validation pour commencer ? ✅
 - [x] Page d'un dossier : réponses rangées par opération, documents en liste, historique en frise
 - [x] Mes dossiers : icônes d'état, étape en toutes lettres, actions attendues mises en avant et recherche
 - [x] Notifications : accents corrigés (V29 pour les anciennes), page au même design, filtre « Non lues »
+- [x] Modèles de documents : liste en premier avec recherche et filtre, ajout à la demande avec zone de dépôt
+- [x] Versions d’une procédure : en-tête avec état, opérations en parcours numéroté, document délivré et versions réorganisés
