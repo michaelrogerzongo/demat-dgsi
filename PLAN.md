@@ -147,3 +147,4 @@ Validation pour commencer ? ✅
 - [x] Formulaire de demande : tailles réduites, en-tête, icônes par bloc et progression des champs obligatoires
 - [x] Listes déroulantes : filtre de recherche automatique dans toute l'application
 - [x] Page d'un dossier : réponses rangées par opération, documents en liste, historique en frise
+- [x] Mes dossiers : icônes d'état, étape en toutes lettres, actions attendues mises en avant et recherche

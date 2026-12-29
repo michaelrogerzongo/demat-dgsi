@@ -26,6 +26,19 @@ export const ETAT_PARCOURS = ['BROUILLON', 'SOUMIS', 'EN_COURS', 'ACCEPTE'];
 
 export const ETATS_A_TRAITER = ['SOUMIS', 'EN_COURS', 'EN_ATTENTE_COMPLEMENT'];
 
+/** Ce que le demandeur doit faire lui-même ; absent si le dossier avance sans lui. */
+export const ACTION_USAGER: Record<string, string> = {
+  BROUILLON: 'À terminer et à déposer',
+  EN_ATTENTE_COMPLEMENT: 'À compléter pour poursuivre'
+};
+
+/** L'avancement en toutes lettres, à côté de la mini-frise. */
+export function etapeDossier(statut: string): string {
+  if (statut === 'ACCEPTE') return 'Terminé';
+  const i = parcoursDossier(statut).findIndex(e => e.courant);
+  return i < 0 ? 'Clos' : `Étape ${i + 1} sur ${ETAT_PARCOURS.length}`;
+}
+
 /** Avancement d'un dossier, pour les frises et les mini-frises. */
 export function parcoursDossier(statut: string): { code: string; libelle: string; fait: boolean; courant: boolean }[] {
   const idx = ETAT_PARCOURS.indexOf(statut);

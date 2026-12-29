@@ -1,5 +1,6 @@
 import { DossierDto } from '../core/models/dossier.model';
 import { ETAT_LABEL } from '../core/etat';
+import { correspond } from '../shared/filtre-listes.component';
 
 export const PAR_PAGE = 10;
 
@@ -15,6 +16,11 @@ export function filtrer(dossiers: readonly DossierDto[], statut: string): Dossie
   const date = (d: DossierDto) => d.dateDerniereModification ?? d.dateDepot ?? '';
   return dossiers.filter(d => !statut || d.statut === statut)
     .sort((a, b) => date(b).localeCompare(date(a)) || b.reference.localeCompare(a.reference));
+}
+
+/** Les dossiers dont la démarche ou le numéro contient les mots cherchés. */
+export function chercher(dossiers: readonly DossierDto[], mots: string, libelles: Record<string, string>): DossierDto[] {
+  return dossiers.filter(d => correspond(`${libelles[d.procedureCode ?? ''] ?? d.procedureCode ?? ''} ${d.reference}`, mots.trim()));
 }
 
 /** Une page de la liste. Un numéro hors limites est ramené à la page la plus proche. */

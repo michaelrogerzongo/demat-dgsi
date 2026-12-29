@@ -1,5 +1,6 @@
 import { DossierDto } from '../core/models/dossier.model';
-import { filtrer, paginer, statutsPresents } from './filtre-dossiers';
+import { etapeDossier } from '../core/etat';
+import { chercher, filtrer, paginer, statutsPresents } from './filtre-dossiers';
 
 const dossier = (reference: string, statut: string, dateDerniereModification: string) =>
   ({ reference, statut, dateDerniereModification } as DossierDto);
@@ -26,5 +27,20 @@ describe('Mes dossiers : filtre et pages', () => {
     expect(paginer(nombres, 99).numero).toBe(3);
     expect(paginer(nombres, NaN).numero).toBe(1);
     expect(paginer([], 1)).toEqual({ lignes: [], numero: 1, pages: 1, de: 0, a: 0, total: 0 });
+  });
+
+  it('cherche dans le nom de la démarche et le numéro, sans tenir compte des accents', () => {
+    const l = [{ ...liste[0], procedureCode: 'ABS' }, { ...liste[1], procedureCode: 'CAS' }];
+    const noms = { ABS: 'Congé exceptionnel', CAS: 'Casier judiciaire' };
+    const trouver = (mots: string) => chercher(l, mots, noms).map(d => d.reference);
+    expect(trouver('conge')).toEqual(['D-0001']);
+    expect(trouver('0002 casier')).toEqual(['D-0002']);
+    expect(trouver('  ')).toEqual(['D-0001', 'D-0002']);
+    expect(trouver('passeport')).toEqual([]);
+  });
+
+  it('dit l\'avancement en toutes lettres', () => {
+    expect(['BROUILLON', 'EN_COURS', 'EN_ATTENTE_COMPLEMENT', 'ACCEPTE', 'REFUSE', 'ANNULE'].map(etapeDossier))
+      .toEqual(['Étape 1 sur 4', 'Étape 3 sur 4', 'Étape 3 sur 4', 'Terminé', 'Clos', 'Clos']);
   });
 });
